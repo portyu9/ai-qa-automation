@@ -33,7 +33,7 @@ classifiers = [
 dependencies = [
   "anyio>=4.8,<5",
   "claude-agent-sdk==0.2.187",
-  "httpx>=0.28,<0.29",
+  "httpx>=0.28,<0.30",
   "pydantic>=2.10,<3",
   "pydantic-settings>=2.7,<3",
   "pyyaml>=6.0.3,<7",
