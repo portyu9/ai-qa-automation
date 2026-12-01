@@ -423,9 +423,7 @@ def main() -> None:
     # The cleanup controller separately verifies each branch's owner-authored
     # merged PR, immutable SHA, integrated merge commit, live ref, and unchanged
     # accepted main before deletion. Any failure remains fail-closed.
-    outcome["mergedBranchCleanup"] = reconcile_integrated_owner_branches(
-        api, token, trusted_main
-    )
+    outcome["mergedBranchCleanup"] = reconcile_integrated_owner_branches(api, token, trusted_main)
     print(json.dumps(outcome, sort_keys=True))
 
 
