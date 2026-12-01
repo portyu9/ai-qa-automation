@@ -287,6 +287,13 @@ def existing_authorization(api: GitHubAPI, pr: int, body: str) -> int | None:
         comment = _require_dict(entry, label="owner comment")
         if comment.get("body") != body:
             continue
+        # An App can act on behalf of the owner and display the same login/ID.
+        # Such comments are never isolated owner-token approvals.
+        if (
+            "performed_via_github_app" not in comment
+            or comment["performed_via_github_app"] is not None
+        ):
+            continue
         owner = _require_dict(comment.get("user"), label="owner comment user")
         if (
             owner.get("login") != EXPECTED_OWNER
@@ -327,6 +334,8 @@ def require_durable_owner_authorization(
         or user.get("login") != EXPECTED_OWNER
         or user.get("id") != EXPECTED_OWNER_ID
         or user.get("type") != "User"
+        or "performed_via_github_app" not in comment
+        or comment["performed_via_github_app"] is not None
         or not isinstance(created_at, str)
         or not created_at
         or comment.get("updated_at") != created_at
@@ -361,6 +370,8 @@ def publish_once(token: str, pr: int, body: str) -> int:
         or user.get("login") != EXPECTED_OWNER
         or user.get("id") != EXPECTED_OWNER_ID
         or user.get("type") != "User"
+        or "performed_via_github_app" not in result
+        or result["performed_via_github_app"] is not None
         or result.get("created_at") != result.get("updated_at")
         or not isinstance(result.get("id"), int)
         or result["id"] < 1
@@ -392,6 +403,11 @@ def require_bounded_merge_sha_recovery(
             or int(match.group("pr")) != admission.pr_number
             or match.group("head") != admission.head_sha
             or match.group("base") != admission.base_sha
+        ):
+            continue
+        if (
+            "performed_via_github_app" not in comment
+            or comment["performed_via_github_app"] is not None
         ):
             continue
         author = _require_dict(comment.get("user"), label="recovery authorization author")
