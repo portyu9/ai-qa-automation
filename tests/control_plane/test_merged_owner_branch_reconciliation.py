@@ -53,9 +53,10 @@ class Stub:
     def list_all(self, path: str, *, max_pages: int = 3) -> list[dict]:
         self.calls.append(path)
         if path == f"/repos/{REPO}/branches":
-            return [deepcopy(self.branch), {
-                "name": "main", "protected": True, "commit": {"sha": MAIN}
-            }]
+            return [
+                deepcopy(self.branch),
+                {"name": "main", "protected": True, "commit": {"sha": MAIN}},
+            ]
         if path == f"/repos/{REPO}/pulls?state=open&base=main":
             return deepcopy(self.open_prs)
         raise AssertionError(f"unexpected list: {path}")
@@ -81,7 +82,9 @@ def run(candidate: Stub, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(cleanup, "_current_main", lambda _: MAIN)
     removed: list[str] = []
     result = cleanup.reconcile_integrated_owner_branches(
-        candidate, "fixture-not-a-real-token", MAIN,
+        candidate,
+        "fixture-not-a-real-token",
+        MAIN,
         delete_ref=lambda token, branch: removed.append(branch),
     )
     assert result["deleted"] == len(removed)
@@ -110,9 +113,7 @@ def test_exact_merged_owner_branch_is_pruned_and_open_bot_is_preserved(
         lambda s: s.pr.update(base={**s.pr["base"], "ref": "release"}),
         lambda s: s.related.append(deepcopy(s.pr)),
         lambda s: s.related.clear(),
-        lambda s: s.open_prs.append(
-            {"head": {"ref": NAME, "repo": {"full_name": REPO}}}
-        ),
+        lambda s: s.open_prs.append({"head": {"ref": NAME, "repo": {"full_name": REPO}}}),
         lambda s: s.branch.update(protected=True),
         lambda s: s.compare.update(ahead_by=1, status="diverged"),
         lambda s: s.compare["merge_base_commit"].update(sha="0" * 40),
@@ -131,28 +132,38 @@ def test_main_must_be_exact_and_token_must_exist(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(cleanup, "_current_main", lambda _: "d" * 40)
     with pytest.raises(ValueError, match="exact unchanged trusted main"):
         cleanup.reconcile_integrated_owner_branches(
-            stub, "fixture-token", MAIN,
+            stub,
+            "fixture-token",
+            MAIN,
             delete_ref=lambda _token, _name: pytest.fail("must not mutate"),
         )
     monkeypatch.setattr(cleanup, "_current_main", lambda _: MAIN)
     with pytest.raises(ValueError, match="exact unchanged trusted main"):
         cleanup.reconcile_integrated_owner_branches(
-            stub, "", MAIN,
+            stub,
+            "",
+            MAIN,
             delete_ref=lambda _token, _name: pytest.fail("must not mutate"),
         )
 
 
 def test_branch_name_fail_closed() -> None:
-    for bad in ("main", "generated", "activity-metrics", "../unsafe", "fix/../main",
-                "fix//unsafe", "fix/.", "fix space", "", "fix/trailing/"):
+    for bad in (
+        "main",
+        "generated",
+        "activity-metrics",
+        "../unsafe",
+        "fix/../main",
+        "fix//unsafe",
+        "fix/.",
+        "fix space",
+        "",
+        "fix/trailing/",
+    ):
         assert not cleanup.safe_branch(bad)
     assert cleanup.safe_branch(NAME)
-    assert cleanup.eligible_closed_owner_pr(
-        Stub().pr, name=NAME, sha=HEAD
-    )
-    assert cleanup.fully_integrated(
-        Stub().compare, main_sha=MAIN, subject_sha=HEAD
-    )
+    assert cleanup.eligible_closed_owner_pr(Stub().pr, name=NAME, sha=HEAD)
+    assert cleanup.fully_integrated(Stub().compare, main_sha=MAIN, subject_sha=HEAD)
 
 
 def test_delete_authorization_errors_are_not_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -163,6 +174,4 @@ def test_delete_authorization_errors_are_not_swallowed(monkeypatch: pytest.Monke
         raise PermissionError("ref ruleset denied delete")
 
     with pytest.raises(PermissionError, match="denied"):
-        cleanup.reconcile_integrated_owner_branches(
-            stub, "fixture-token", MAIN, delete_ref=denied
-        )
+        cleanup.reconcile_integrated_owner_branches(stub, "fixture-token", MAIN, delete_ref=denied)
