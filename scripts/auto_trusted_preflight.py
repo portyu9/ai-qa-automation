@@ -197,7 +197,19 @@ class GitHubAPI:
         self._repository = repository
 
     def get(self, path: str) -> Any:
-        if not path.startswith("/") or ".." in path:
+        # Compare refs use the canonical 'base...head' triple-dot syntax.
+        # Reject actual traversal segments, including encoded traversal, rather
+        # than rejecting safe three-dot comparison separators.
+        decoded_path = path.split("?", 1)[0]
+        for _ in range(3):
+            decoded_path = urllib.parse.unquote(decoded_path)
+        if (
+            not path.startswith("/")
+            or path.startswith("//")
+            or "\\" in decoded_path
+            or "\x00" in decoded_path
+            or any(part in {".", ".."} for part in decoded_path.split("/"))
+        ):
             raise ValueError("GitHub API path must be an absolute fixed-repository path")
         url = f"{self._api_url}{path}"
         for attempt in range(TRANSIENT_GET_ATTEMPTS):
