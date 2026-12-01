@@ -4,6 +4,7 @@
 This is a read-only acceptance check. Only *accepted main* executes this code;
 a scheduled wake is never an authority to merge a PR or skip post-merge CI.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -163,7 +164,8 @@ def self_test() -> None:
                 repository=repository,
                 current_main_sha=sha,
                 now=now,
-            ) == expected_path,
+            )
+            == expected_path,
             "canonical owner schedule rejected",
         )
 
@@ -182,8 +184,14 @@ def self_test() -> None:
             "wrong triggering actor": ("triggering_actor", {"login": "attacker", "id": 0}),
             "noncanonical run ID": ("id", selected_id + 1),
             "no check suite": ("check_suite_id", None),
-            "stale run": ("created_at", (now - MAX_WAKE_AGE - timedelta(seconds=1)).isoformat().replace("+00:00", "Z")),
-            "future run": ("created_at", (now + MAX_CLOCK_SKEW + timedelta(seconds=1)).isoformat().replace("+00:00", "Z")),
+            "stale run": (
+                "created_at",
+                (now - MAX_WAKE_AGE - timedelta(seconds=1)).isoformat().replace("+00:00", "Z"),
+            ),
+            "future run": (
+                "created_at",
+                (now + MAX_CLOCK_SKEW + timedelta(seconds=1)).isoformat().replace("+00:00", "Z"),
+            ),
             "bad timestamp": ("created_at", "now"),
         }
         for label, (field, value) in changes.items():
