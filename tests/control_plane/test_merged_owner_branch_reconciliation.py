@@ -251,3 +251,46 @@ def test_main_movement_before_final_delete_preserves_source(
     )
     assert outcome["deleted"] == 0
     assert removed == []
+
+
+def test_live_api_accepts_compare_triple_dot_but_rejects_traversal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise the real API URL guard, not only the cleanup stub."""
+    from auto_trusted_preflight import GitHubAPI
+
+    seen: list[str] = []
+
+    class Response:
+        headers: dict[str, str] = {}
+
+        def __enter__(self) -> "Response":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def read(self, size: int) -> bytes:
+            return b'{"status":"behind"}'
+
+    def fake_open(request: object, *, timeout: int) -> Response:
+        seen.append(str(request.full_url))
+        return Response()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_open)
+    api = GitHubAPI(api_url="https://api.github.com", token="test-token", repository=REPO)
+    compare = f"/repos/{REPO}/compare/{MAIN}...{HEAD}"
+    assert api.get(compare) == {"status": "behind"}
+    assert seen == [f"https://api.github.com{compare}"]
+
+    for unsafe in (
+        f"/repos/{REPO}/../secrets",
+        f"/repos/{REPO}/%2e%2e/secrets",
+        f"/repos/{REPO}/%252e%252e/secrets",
+        f"/repos/{REPO}/%25252e%25252e/secrets",
+        "//untrusted.example/path",
+        f"/repos/{REPO}/\\\\unsafe",
+    ):
+        with pytest.raises(ValueError, match="absolute fixed-repository path"):
+            api.get(unsafe)
+    assert len(seen) == 1
