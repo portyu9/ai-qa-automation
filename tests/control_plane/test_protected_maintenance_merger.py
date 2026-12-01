@@ -336,7 +336,6 @@ def test_merger_accepts_owner_comment_trusted_run_as_liveness_only(
             merger.require_verified_merger_wake(API(), "a" * 40)
 
 
-
 @pytest.mark.parametrize(
     ("merged", "expected_main"),
     [
@@ -377,7 +376,9 @@ def test_same_run_branch_cleanup_uses_exact_newly_accepted_main(
     result = json.loads(capsys.readouterr().out)
     assert result["decision"] == outcome["decision"]
     assert result["mergedBranchCleanup"] == {
-        "deleted": 3, "preserved": 0, "considered": 4,
+        "deleted": 3,
+        "preserved": 0,
+        "considered": 4,
     }
     assert calls == [(api, "trusted-test-token", expected_main)]
 
@@ -418,7 +419,8 @@ def test_same_run_cleanup_rejects_main_drift_or_unrecognized_merge(
     monkeypatch.setattr(merger, "reconcile", lambda _api, _token: dict(outcome))
     monkeypatch.setattr(merger, "_current_main", lambda _api: observed_main)
     monkeypatch.setattr(
-        merger, "reconcile_integrated_owner_branches",
+        merger,
+        "reconcile_integrated_owner_branches",
         lambda *_args: pytest.fail("cleanup must not run on unverified main"),
     )
     with pytest.raises(ValueError, match=message):
@@ -432,7 +434,8 @@ def test_same_run_cleanup_failure_is_never_accepted_as_branch_deletion(
 ) -> None:
     monkeypatch.setattr(merger, "GitHubAPI", lambda **_kw: object())
     monkeypatch.setattr(
-        merger, "reconcile",
+        merger,
+        "reconcile",
         lambda _api, _token: {
             "decision": "exact-trusted-protected-maintenance-merged",
             "mergeSha": "c" * 40,
