@@ -1,0 +1,168 @@
+"""Adversarial fixtures for main-owned merged PR branch reconciliation."""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+cleanup = importlib.import_module("merged_owner_branch_reconciliation")
+
+MAIN = "a" * 40
+HEAD = "b" * 40
+MERGE = "c" * 40
+NAME = "fix/owner-scheduled-dependency-governance-wake-20261201"
+REPO = "portyu9/ai-qa-automation"
+
+
+class Stub:
+    def __init__(self) -> None:
+        self.pr = {
+            "number": 482,
+            "state": "closed",
+            "merged_at": "2026-12-01T01:26:58Z",
+            "merge_commit_sha": MERGE,
+            "user": {"login": "portyu9", "id": 35150859, "type": "User"},
+            "head": {
+                "ref": NAME,
+                "sha": HEAD,
+                "repo": {"full_name": REPO},
+            },
+            "base": {"ref": "main", "repo": {"full_name": REPO}},
+        }
+        self.branch = {
+            "name": NAME,
+            "protected": False,
+            "commit": {"sha": HEAD},
+        }
+        self.open_prs: list[dict] = []
+        self.compare = {
+            "status": "behind",
+            "ahead_by": 0,
+            "behind_by": 1,
+            "base_commit": {"sha": MAIN},
+            "merge_base_commit": {"sha": HEAD},
+        }
+        self.related = [self.pr]
+        self.calls: list[str] = []
+
+    def list_all(self, path: str, *, max_pages: int = 3) -> list[dict]:
+        self.calls.append(path)
+        if path == f"/repos/{REPO}/branches":
+            return [deepcopy(self.branch), {
+                "name": "main", "protected": True, "commit": {"sha": MAIN}
+            }]
+        if path == f"/repos/{REPO}/pulls?state=open&base=main":
+            return deepcopy(self.open_prs)
+        raise AssertionError(f"unexpected list: {path}")
+
+    def get(self, path: str) -> object:
+        self.calls.append(path)
+        if path == f"/repos/{REPO}/commits/{HEAD}/pulls?per_page=100":
+            return deepcopy(self.related)
+        if path == f"/repos/{REPO}/compare/{MAIN}...{HEAD}":
+            return deepcopy(self.compare)
+        if path == f"/repos/{REPO}/compare/{MAIN}...{MERGE}":
+            value = deepcopy(self.compare)
+            value["merge_base_commit"]["sha"] = MERGE
+            return value
+        if path == f"/repos/{REPO}/pulls/482":
+            return deepcopy(self.pr)
+        if path == f"/repos/{REPO}/branches/{NAME}":
+            return deepcopy(self.branch)
+        raise AssertionError(f"unexpected GET: {path}")
+
+
+def run(candidate: Stub, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    monkeypatch.setattr(cleanup, "_current_main", lambda _: MAIN)
+    removed: list[str] = []
+    result = cleanup.reconcile_integrated_owner_branches(
+        candidate, "fixture-not-a-real-token", MAIN,
+        delete_ref=lambda token, branch: removed.append(branch),
+    )
+    assert result["deleted"] == len(removed)
+    return removed
+
+
+def test_exact_merged_owner_branch_is_pruned_and_open_bot_is_preserved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stub = Stub()
+    assert run(stub, monkeypatch) == [NAME]
+    assert f"/repos/{REPO}/pulls/482" in stub.calls
+    assert stub.calls.count(f"/repos/{REPO}/pulls?state=open&base=main") == 2
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        lambda s: s.pr.update(state="open"),
+        lambda s: s.pr.update(merged_at=None),
+        lambda s: s.pr.update(merge_commit_sha="0" * 40),
+        lambda s: s.pr.update(user={"login": "attacker", "id": 35150859}),
+        lambda s: s.pr.update(user={"login": "portyu9", "id": 0}),
+        lambda s: s.pr.update(head={**s.pr["head"], "sha": "0" * 40}),
+        lambda s: s.pr.update(head={**s.pr["head"], "repo": {"full_name": "fork/other"}}),
+        lambda s: s.pr.update(base={**s.pr["base"], "ref": "release"}),
+        lambda s: s.related.append(deepcopy(s.pr)),
+        lambda s: s.related.clear(),
+        lambda s: s.open_prs.append(
+            {"head": {"ref": NAME, "repo": {"full_name": REPO}}}
+        ),
+        lambda s: s.branch.update(protected=True),
+        lambda s: s.compare.update(ahead_by=1, status="diverged"),
+        lambda s: s.compare["merge_base_commit"].update(sha="0" * 40),
+    ],
+)
+def test_unmerged_modified_ambiguous_active_or_untrusted_branch_is_preserved(
+    monkeypatch: pytest.MonkeyPatch, mutator: object
+) -> None:
+    stub = Stub()
+    mutator(stub)
+    assert run(stub, monkeypatch) == []
+
+
+def test_main_must_be_exact_and_token_must_exist(monkeypatch: pytest.MonkeyPatch) -> None:
+    stub = Stub()
+    monkeypatch.setattr(cleanup, "_current_main", lambda _: "d" * 40)
+    with pytest.raises(ValueError, match="exact unchanged trusted main"):
+        cleanup.reconcile_integrated_owner_branches(
+            stub, "fixture-token", MAIN,
+            delete_ref=lambda _token, _name: pytest.fail("must not mutate"),
+        )
+    monkeypatch.setattr(cleanup, "_current_main", lambda _: MAIN)
+    with pytest.raises(ValueError, match="exact unchanged trusted main"):
+        cleanup.reconcile_integrated_owner_branches(
+            stub, "", MAIN,
+            delete_ref=lambda _token, _name: pytest.fail("must not mutate"),
+        )
+
+
+def test_branch_name_fail_closed() -> None:
+    for bad in ("main", "generated", "activity-metrics", "../unsafe", "fix/../main",
+                "fix//unsafe", "fix/.", "fix space", "", "fix/trailing/"):
+        assert not cleanup.safe_branch(bad)
+    assert cleanup.safe_branch(NAME)
+    assert cleanup.eligible_closed_owner_pr(
+        Stub().pr, name=NAME, sha=HEAD
+    )
+    assert cleanup.fully_integrated(
+        Stub().compare, main_sha=MAIN, subject_sha=HEAD
+    )
+
+
+def test_delete_authorization_errors_are_not_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    stub = Stub()
+    monkeypatch.setattr(cleanup, "_current_main", lambda _: MAIN)
+
+    def denied(_token: str, _branch: str) -> None:
+        raise PermissionError("ref ruleset denied delete")
+
+    with pytest.raises(PermissionError, match="denied"):
+        cleanup.reconcile_integrated_owner_branches(
+            stub, "fixture-token", MAIN, delete_ref=denied
+        )
