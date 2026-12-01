@@ -84,7 +84,7 @@ def test_security_autoheal_cloud_verifier_refuses_superseded_barrier_bypass(
 
     source = (ROOT / ".github/workflows/security-autoheal.yml").read_text(encoding="utf-8")
     step = contract_base._step_block(contract_base._job_block(source, job), barrier)
-    guard = "        if: steps.revision.outputs.current == 'true'\\n"
+    guard = "        if: steps.revision.outputs.current == 'true'\n"
     assert guard in step
     changed = step.replace(guard, "", 1)
     assert changed != step
