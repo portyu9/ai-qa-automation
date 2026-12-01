@@ -22,7 +22,7 @@ PIN_RE = re.compile(
 
 def _accepted_workflow() -> str:
     source = WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert len(PIN_RE.findall(source)) == 1
+    assert len(PIN_RE.findall(source)) == 2
     assert OLD_PIN not in source
     return source
 
@@ -55,3 +55,31 @@ def test_unreviewed_workflow_bytes_fail_closed(mutation) -> None:
     assert bad != accepted
     with pytest.raises(ValueError, match="protected maintenance merger workflow differs"):
         verifier._require_reviewed_protected_terminal_merger(bad)
+
+
+
+def test_cleanup_is_separate_and_strictly_after_both_post_merge_gates() -> None:
+    workflow = _accepted_workflow()
+    assert "  post-merge-cleanup:" in workflow
+    fragment = workflow.split("  post-merge-cleanup:", 1)[1]
+    assert "needs: [merge, post-merge-required]" in fragment
+    assert "needs.post-merge-required.result == 'success'" in fragment
+    assert "needs.merge.outputs.subject_sha != ''" in fragment
+    assert 'ref: ${{ needs.merge.outputs.subject_sha }}' in fragment
+    assert "persist-credentials: false" in fragment
+    assert "test \"$(git rev-parse HEAD)\" = \"$SUBJECT_SHA\"" in fragment
+    assert 'MERGED_SUBJECT_SHA: ${{ needs.merge.outputs.subject_sha }}' in fragment
+    assert "python scripts/merged_owner_branch_reconciliation.py" in fragment
+    assert "contents: write" in fragment
+    assert "post-merge-required.result == 'success'" not in workflow.split(
+        "  post-merge-ci:", 1
+    )[0]
+
+
+def test_unequal_action_pins_across_cleanup_and_merge_are_rejected() -> None:
+    workflow = _accepted_workflow()
+    pin = PIN_RE.findall(workflow)[0]
+    mismatched = workflow.replace(pin, pin.replace("6d4fd22", "aaaaaaaa"), 1)
+    assert mismatched != workflow
+    with pytest.raises(ValueError, match="protected maintenance merger workflow differs"):
+        verifier._require_reviewed_protected_terminal_merger(mismatched)
