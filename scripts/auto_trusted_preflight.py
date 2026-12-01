@@ -1094,7 +1094,10 @@ def _resolve_protected_owner_authorization(
         raise ValueError("protected maintenance authorization comment must be unedited")
     # GitHub Actions attributes App-mediated comments to the account owner.
     # Only a native owner-token mutation may authorize protected controls.
-    if "performed_via_github_app" not in live_comment or live_comment["performed_via_github_app"] is not None:
+    if (
+        "performed_via_github_app" not in live_comment
+        or live_comment["performed_via_github_app"] is not None
+    ):
         raise ValueError("protected maintenance requires native non-App owner authorization")
     if (
         live_comment.get("id") != comment_id
