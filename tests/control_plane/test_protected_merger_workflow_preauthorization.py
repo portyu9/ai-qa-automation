@@ -79,7 +79,7 @@ def test_cleanup_is_separate_and_strictly_after_both_post_merge_gates() -> None:
 def test_unequal_action_pins_across_cleanup_and_merge_are_rejected() -> None:
     workflow = _accepted_workflow()
     pin = PIN_RE.findall(workflow)[0]
-    mismatched = workflow.replace(pin, pin.replace("6d4fd22", "aaaaaaaa"), 1)
+    mismatched = workflow.replace(pin, pin.replace("6d4fd22", "aaaaaaa"), 1)
     assert mismatched != workflow
     with pytest.raises(ValueError, match="protected maintenance merger workflow differs"):
         verifier._require_reviewed_protected_terminal_merger(mismatched)
