@@ -105,7 +105,7 @@ EXPECTED_PROTECTED_MAINTENANCE_WORKFLOW_BLOB_SHA = (
     "2cc341fb65ede9dfe1b1c254eddc83bb1de10465"  # pragma: allowlist secret
 )
 EXPECTED_PROTECTED_MAINTENANCE_SCRIPT_BLOB_SHA = (
-    "5bd29b969b382c16bd15db95a5509dc2e40358a4"  # pragma: allowlist secret
+    "957bdb1b311ea17ed11b19e605fbb940a255f801"  # pragma: allowlist secret
 )
 # Adopt the sole accepted, signed native Dependabot #419 merger workflow identity.
 # Superseded v7.0.0 Git object is no longer a valid authority.
