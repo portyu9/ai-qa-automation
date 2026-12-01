@@ -1092,6 +1092,10 @@ def _resolve_protected_owner_authorization(
     )
     if created_at != updated_at:
         raise ValueError("protected maintenance authorization comment must be unedited")
+    # GitHub Actions attributes App-mediated comments to the account owner.
+    # Only a native owner-token mutation may authorize protected controls.
+    if "performed_via_github_app" not in live_comment or live_comment["performed_via_github_app"] is not None:
+        raise ValueError("protected maintenance requires native non-App owner authorization")
     if (
         live_comment.get("id") != comment_id
         or live_comment.get("body") != body
@@ -1277,6 +1281,11 @@ def _select_protected_owner_admission(
                 continue
             if match.group("head") != head_sha or match.group("base") != trusted_sha:
                 continue
+            if (
+                "performed_via_github_app" not in comment
+                or comment["performed_via_github_app"] is not None
+            ):
+                continue
             merge_ref = api.get(f"/repos/{EXPECTED_REPOSITORY}/git/ref/pull/{number}/merge")
             current_merge_sha = _ref_commit_sha(
                 merge_ref,
@@ -1379,6 +1388,8 @@ def evaluate_admission(
             or author.get("id") != EXPECTED_OWNER_ID
             or comment.get("issue_url")
             != f"https://api.github.com/repos/{EXPECTED_REPOSITORY}/issues/{number}"
+            or "performed_via_github_app" not in comment
+            or comment["performed_via_github_app"] is not None
             or os.environ.get("GITHUB_ACTOR") != EXPECTED_OWNER
         ):
             raise ValueError("protected owner comment wake has invalid native provenance")
