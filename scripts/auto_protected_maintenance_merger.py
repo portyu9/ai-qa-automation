@@ -404,26 +404,15 @@ def main() -> None:
     )
     token = os.environ.get("GITHUB_TOKEN", "")
     outcome = reconcile(api, token)
-    # Once an exact App-certified protected merge is acknowledged, its ordered
-    # parents and new accepted-main SHA have already been independently verified
-    # by reconcile(). Prune only fully integrated owner refs against that exact
-    # new main *in this same authorized job*. GitHub schedule delivery is not a
-    # reliable branch-cleanup liveness guarantee.
-    decision = outcome.get("decision")
-    if decision == "exact-trusted-protected-maintenance-merged":
-        trusted_main = _require_sha(outcome.get("mergeSha"), label="merged cleanup main")
-        if _current_main(api) != trusted_main:
-            raise ValueError("trusted main changed before merged-branch reconciliation")
-    elif decision == "no-trusted-protected-maintenance":
+    # Authenticated accepted-main jobs may prune merged refs only when no merge
+    # occurred in this run. A newly merged main is handled by its own wake.
+    if outcome.get("decision") == "no-trusted-protected-maintenance":
         trusted_main = _require_sha(_current_main(api), label="cleanup trusted main")
         if trusted_main != os.environ.get("GITHUB_SHA"):
             raise ValueError("trusted main advanced before branch reconciliation")
-    else:
-        raise ValueError("protected merger produced an unknown terminal decision")
-    # The cleanup controller separately verifies each branch's owner-authored
-    # merged PR, immutable SHA, integrated merge commit, live ref, and unchanged
-    # accepted main before deletion. Any failure remains fail-closed.
-    outcome["mergedBranchCleanup"] = reconcile_integrated_owner_branches(api, token, trusted_main)
+        outcome["mergedBranchCleanup"] = reconcile_integrated_owner_branches(
+            api, token, trusted_main
+        )
     print(json.dumps(outcome, sort_keys=True))
 
 
