@@ -57,7 +57,6 @@ def test_unreviewed_workflow_bytes_fail_closed(mutation) -> None:
         verifier._require_reviewed_protected_terminal_merger(bad)
 
 
-
 def test_cleanup_is_separate_and_strictly_after_both_post_merge_gates() -> None:
     workflow = _accepted_workflow()
     assert "  post-merge-cleanup:" in workflow
@@ -65,15 +64,13 @@ def test_cleanup_is_separate_and_strictly_after_both_post_merge_gates() -> None:
     assert "needs: [merge, post-merge-required]" in fragment
     assert "needs.post-merge-required.result == 'success'" in fragment
     assert "needs.merge.outputs.subject_sha != ''" in fragment
-    assert 'ref: ${{ needs.merge.outputs.subject_sha }}' in fragment
+    assert "ref: ${{ needs.merge.outputs.subject_sha }}" in fragment
     assert "persist-credentials: false" in fragment
-    assert "test \"$(git rev-parse HEAD)\" = \"$SUBJECT_SHA\"" in fragment
-    assert 'MERGED_SUBJECT_SHA: ${{ needs.merge.outputs.subject_sha }}' in fragment
+    assert 'test "$(git rev-parse HEAD)" = "$SUBJECT_SHA"' in fragment
+    assert "MERGED_SUBJECT_SHA: ${{ needs.merge.outputs.subject_sha }}" in fragment
     assert "python scripts/merged_owner_branch_reconciliation.py" in fragment
     assert "contents: write" in fragment
-    assert "post-merge-required.result == 'success'" not in workflow.split(
-        "  post-merge-ci:", 1
-    )[0]
+    assert "post-merge-required.result == 'success'" not in workflow.split("  post-merge-ci:", 1)[0]
 
 
 def test_unequal_action_pins_across_cleanup_and_merge_are_rejected() -> None:
