@@ -21,7 +21,7 @@ SOURCE = ROOT / ".github" / "workflows" / "current-main-ci-wake.yml"
 def validate(source: str) -> None:
     """Check independent admission, bounded recovery and exact reviewed bytes."""
     required = (
-        '    - cron: "17,47 * * * *"',
+        '    - cron: "7,17,27,37,47,57 * * * *"',
         "  workflow_dispatch:",
         "  workflow_run:",
         "    types: [completed]",
