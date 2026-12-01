@@ -92,9 +92,7 @@ def _live_branch(api: Any, name: str) -> dict[str, Any]:
 
 
 def _live_open_heads(api: Any) -> set[str]:
-    rows = api.list_all(
-        f"/repos/{EXPECTED_REPOSITORY}/pulls?state=open&base=main", max_pages=3
-    )
+    rows = api.list_all(f"/repos/{EXPECTED_REPOSITORY}/pulls?state=open&base=main", max_pages=3)
     heads = set()
     for row in rows:
         pr = _require_dict(row, label="live open PR")
@@ -160,9 +158,7 @@ def reconcile_integrated_owner_branches(
         )
         # This GitHub REST endpoint independently binds a commit to its PR(s);
         # refuse ambiguous associations rather than infer from a branch name.
-        related = api.get(
-            f"/repos/{EXPECTED_REPOSITORY}/commits/{sha}/pulls?per_page=100"
-        )
+        related = api.get(f"/repos/{EXPECTED_REPOSITORY}/commits/{sha}/pulls?per_page=100")
         if not isinstance(related, list) or len(related) != 1:
             preserved += 1
             continue
@@ -180,9 +176,7 @@ def reconcile_integrated_owner_branches(
         )
         if not (
             fully_integrated(comparison, main_sha=main_sha, subject_sha=sha)
-            and fully_integrated(
-                merged_comparison, main_sha=main_sha, subject_sha=merge_sha
-            )
+            and fully_integrated(merged_comparison, main_sha=main_sha, subject_sha=merge_sha)
         ):
             preserved += 1
             continue
@@ -197,9 +191,7 @@ def reconcile_integrated_owner_branches(
             or detail["merge_commit_sha"] != merge_sha
             or current.get("name") != name
             or current.get("protected") is not False
-            or _require_dict(
-                current.get("commit"), label="live branch commit"
-            ).get("sha") != sha
+            or _require_dict(current.get("commit"), label="live branch commit").get("sha") != sha
             or name in _live_open_heads(api)
             or _current_main(api) != main_sha
         ):
