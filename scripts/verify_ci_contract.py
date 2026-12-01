@@ -78,7 +78,7 @@ EXPECTED_SECURITY_AUTOHEAL_PR_WORKFLOW_BLOB_SHA = (
     "e793b25b28ca81b34a05a37eb87ca38fc00f2e2e"  # pragma: allowlist secret
 )
 EXPECTED_SECURITY_AUTOHEAL_WORKFLOW_BLOB_SHA = (
-    "9bc75a6647f6169f260946d14808d4a665166f82"  # pragma: allowlist secret
+    "c9996a6ef24087c6d2618c3b06a0b0c0df4e02d9"  # pragma: allowlist secret
 )
 EXPECTED_PROTECTED_REMEDIATION_WORKFLOW_BLOB_SHA = (
     "e94fd16a7d1f821dac508f7ef6b556764a0e04a6"  # pragma: allowlist secret
@@ -2561,9 +2561,13 @@ def _verify_security_autoheal_workflow(text: str) -> dict[str, Any]:
         )
     )
     for fragment in (
+        "        id: revision",
+        'test "$GITHUB_REF" = "refs/heads/main"',
         'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"',
         'live_main="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha)"',
-        'test "$live_main" = "$GITHUB_SHA"',
+        '[[ "$live_main" =~ ^[0-9a-f]{40}$ ]]',
+        'if [ "$live_main" = "$GITHUB_SHA" ]; then',
+        'printf \'current=%s\\n\' "$current" >> "$GITHUB_OUTPUT"',
     ):
         if fragment not in mutation_revision:
             raise ValueError(
@@ -2583,15 +2587,45 @@ def _verify_security_autoheal_workflow(text: str) -> dict[str, Any]:
     ):
         revision = base._semantic_text(base._step_block(phase_job, step_name))
         for fragment in (
+            "        id: revision",
             'test "$GITHUB_REF" = "refs/heads/main"',
             'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"',
             'live_main="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha)"',
-            'test "$live_main" = "$GITHUB_SHA"',
+            '[[ "$live_main" =~ ^[0-9a-f]{40}$ ]]',
+            'if [ "$live_main" = "$GITHUB_SHA" ]; then',
+            'printf \'current=%s\\n\' "$current" >> "$GITHUB_OUTPUT"',
         ):
             if fragment not in revision:
                 raise ValueError(
                     f"security-autoheal.yml {phase_label} lacks immediate exact-current-main revalidation"
                 )
+
+    # Superseded but once-valid accepted-main wakes are explicit non-authorizing
+    # dispositions, never a successful owner review or a security mutation.
+    # Any invalid checkout, ref, unreadable API response or malformed SHA still
+    # fails; only a different *valid* current main may skip these barriers.
+    for phase_job, barrier_name, phase_label in (
+        (
+            reconcile_job,
+            "Require accepted-main dependency validation before security mutation",
+            "mutation",
+        ),
+        (
+            approve_job,
+            "Require accepted-main dependency validation before security owner approval",
+            "owner approval",
+        ),
+        (
+            merge_job,
+            "Require accepted-main dependency validation before security merge",
+            "owner-approved merge",
+        ),
+    ):
+        barrier = base._semantic_text(base._step_block(phase_job, barrier_name))
+        if "        if: steps.revision.outputs.current == 'true'" not in barrier:
+            raise ValueError(
+                f"security-autoheal.yml {phase_label} must block superseded main before barrier"
+            )
 
     reviewed_download_artifact_pin = _reviewed_security_download_artifact_pin(reconcile_job)
     required = (

@@ -374,9 +374,16 @@ def test_security_autoheal_revalidates_current_main_before_mutation(
     root = _copy_workflows(tmp_path)
     path = root / ".github" / "workflows" / "security-autoheal.yml"
     text = path.read_text(encoding="utf-8")
-    command = '          test "$live_main" = "$GITHUB_SHA"\n'
-    assert text.count(command) == 3
-    mutated = text.replace(command, '          test -n "$live_main"\n', 1)
+    command = '          if [ "$live_main" = "$GITHUB_SHA" ]; then\n'
+    assert text.count(command) == 4
+    mutation = ci_contract._step_block(
+        ci_contract._job_block(text, "reconcile"),
+        "Revalidate exact current-main security controller before mutation",
+    )
+    assert command in mutation
+    mutated = text.replace(
+        mutation, mutation.replace(command, '          if [ -n "$live_main" ]; then\n', 1), 1
+    )
     path.write_text(mutated, encoding="utf-8")
     monkeypatch.setattr(
         ci_contract,
@@ -2870,4 +2877,51 @@ def test_current_main_ci_wake_rejects_disguised_legacy_trusted_gate_run(
         ci_contract._git_blob_sha1(tampered),
     )
     with pytest.raises(ValueError, match="must not reenter the trusted-gate feedback loop"):
+        ci_contract.verify_ci_contract(root)
+
+
+
+@pytest.mark.parametrize(
+    ("job", "barrier", "error"),
+    [
+        (
+            "reconcile",
+            "Require accepted-main dependency validation before security mutation",
+            "mutation must block superseded main before barrier",
+        ),
+        (
+            "approve",
+            "Require accepted-main dependency validation before security owner approval",
+            "owner approval must block superseded main before barrier",
+        ),
+        (
+            "merge",
+            "Require accepted-main dependency validation before security merge",
+            "owner-approved merge must block superseded main before barrier",
+        ),
+    ],
+)
+def test_security_autoheal_superseded_main_cannot_reach_dependency_barrier(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    job: str,
+    barrier: str,
+    error: str,
+) -> None:
+    root = _copy_workflows(tmp_path)
+    path = root / ".github" / "workflows" / "security-autoheal.yml"
+    text = path.read_text(encoding="utf-8")
+    step = ci_contract._step_block(ci_contract._job_block(text, job), barrier)
+    guard = "        if: steps.revision.outputs.current == 'true'\n"
+    assert guard in step
+    changed = step.replace(guard, "", 1)
+    assert changed != step
+    mutated = text.replace(step, changed, 1)
+    path.write_text(mutated, encoding="utf-8")
+    monkeypatch.setattr(
+        ci_contract,
+        "EXPECTED_SECURITY_AUTOHEAL_WORKFLOW_BLOB_SHA",
+        ci_contract._workflow_structure_sha1(mutated),
+    )
+    with pytest.raises(ValueError, match=error):
         ci_contract.verify_ci_contract(root)
