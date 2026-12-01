@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import json
 import sys
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -134,6 +135,7 @@ class FakeAPI:
                 "id": 28,
                 "body": owner.exact_comment(_subject()),
                 "user": {"login": "portyu9", "id": 35150859, "type": "User"},
+                "performed_via_github_app": None,
                 "created_at": "2026-10-14T10:00:00Z",
                 "updated_at": "2026-10-14T10:00:00Z",
             }
@@ -194,6 +196,18 @@ def test_owner_identity_mismatch_does_not_count_as_authorization() -> None:
         owner.existing_authorization(api, 403, owner.exact_comment(_subject()))
 
 
+@pytest.mark.parametrize("origin", ["connector", "missing"])
+def test_app_attributed_owner_comment_is_not_a_native_approval(origin: str) -> None:
+    api = FakeAPI()
+    row = api.comment_rows()[0]
+    if origin == "connector":
+        row["performed_via_github_app"] = {"id": 1144995}
+    else:
+        row.pop("performed_via_github_app")
+    api.list_all = lambda path, *, max_pages=1: [row]  # type: ignore[method-assign]
+    assert owner.existing_authorization(api, 403, owner.exact_comment(_subject())) is None
+
+
 def test_durable_authorization_readback_binds_issue_owner_and_immutable_body() -> None:
     body = owner.exact_comment(_subject())
     reference = {
@@ -201,6 +215,7 @@ def test_durable_authorization_readback_binds_issue_owner_and_immutable_body() -
         "body": body,
         "issue_url": "https://api.github.com/repos/portyu9/ai-qa-automation/issues/403",
         "user": {"login": "portyu9", "id": 35150859, "type": "User"},
+        "performed_via_github_app": None,
         "created_at": "2026-10-14T11:00:00Z",
         "updated_at": "2026-10-14T11:00:00Z",
     }
@@ -213,6 +228,7 @@ def test_durable_authorization_readback_binds_issue_owner_and_immutable_body() -
     api = Persisted()
     owner.require_durable_owner_authorization(api, pr_number=403, comment_id=28, body=body)
     for field, wrong in (
+        ("performed_via_github_app", {"id": 1144995}),
         ("body", "edited command"),
         ("issue_url", "https://api.github.com/repos/portyu9/ai-qa-automation/issues/397"),
         ("updated_at", "2026-10-14T11:01:00Z"),
@@ -227,6 +243,39 @@ def test_durable_authorization_readback_binds_issue_owner_and_immutable_body() -
 
     with pytest.raises(ValueError, match="identifier"):
         owner.require_durable_owner_authorization(api, pr_number=403, comment_id=True, body=body)
+
+
+@pytest.mark.parametrize("origin", ["native", "connector", "omitted"])
+def test_native_owner_comment_write_acknowledgment_rejects_app_proxy(
+    monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    body = owner.exact_comment(_subject())
+    response = {
+        "id": 28,
+        "body": body,
+        "user": {"login": "portyu9", "id": 35150859, "type": "User"},
+        "created_at": "2026-10-14T11:00:00Z",
+        "updated_at": "2026-10-14T11:00:00Z",
+        "performed_via_github_app": None,
+    }
+    if origin == "connector":
+        response["performed_via_github_app"] = {
+            "id": 1144995,
+            "slug": "chatgpt-codex-connector",
+        }
+    elif origin == "omitted":
+        del response["performed_via_github_app"]
+
+    def fake_urlopen(request: object, timeout: int) -> BytesIO:
+        assert timeout == 30
+        return BytesIO(json.dumps(response).encode("utf-8"))
+
+    monkeypatch.setattr(owner.urllib.request, "urlopen", fake_urlopen)
+    if origin == "native":
+        assert owner.publish_once("isolated-owner-fixture", 403, body) == 28
+    else:
+        with pytest.raises(ValueError, match="did not acknowledge"):
+            owner.publish_once("isolated-owner-fixture", 403, body)
 
 
 def test_issuer_publishes_and_reproves_without_borrowing_gate_workflow_identity(
@@ -253,6 +302,7 @@ def test_issuer_publishes_and_reproves_without_borrowing_gate_workflow_identity(
         "body": owner.exact_comment(admission),
         "issue_url": "https://api.github.com/repos/portyu9/ai-qa-automation/issues/403",
         "user": {"login": "portyu9", "id": 35150859, "type": "User"},
+        "performed_via_github_app": None,
         "created_at": "2026-10-14T11:00:00Z",
         "updated_at": "2026-10-14T11:00:00Z",
     }

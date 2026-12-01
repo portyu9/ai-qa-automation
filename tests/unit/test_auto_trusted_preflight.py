@@ -313,6 +313,7 @@ def _protected_comment_event(**command_overrides: str) -> dict[str, Any]:
             "body": body,
             "issue_url": issue_url,
             "user": dict(owner),
+            "performed_via_github_app": None,
             "created_at": "2026-09-30T12:00:00Z",
             "updated_at": "2026-09-30T12:00:00Z",
         },
@@ -881,6 +882,61 @@ def test_protected_owner_reconciliation_authorization_ignores_non_owner_comment(
             event=_protected_owner_reconciliation_event(),
         )
     )
+
+
+@pytest.mark.parametrize("origin", ["connector", "missing"])
+def test_connector_attributed_owner_comment_cannot_authorize(
+    monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    """Same owner login/ID through a GitHub App is not native owner-token proof."""
+    _configure_protected_comment_env(monkeypatch)
+    candidate = deepcopy(_protected_comment_event()["comment"])
+    if origin == "connector":
+        candidate["performed_via_github_app"] = {
+            "id": 1144995,
+            "slug": "chatgpt-codex-connector",
+        }
+    else:
+        candidate.pop("performed_via_github_app")
+    _assert_protected_owner_authority_absent(
+        preflight.evaluate_admission(
+            _protected_owner_reconciliation_api(comments=[candidate]),
+            event=_protected_owner_reconciliation_event(),
+        )
+    )
+
+
+@pytest.mark.parametrize("origin", ["connector", "missing"])
+def test_live_owner_comment_rejects_attribution_rewrite(
+    monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    _configure_protected_comment_env(monkeypatch)
+    api = _protected_owner_reconciliation_api()
+    live = api.responses[
+        f"/repos/{preflight.EXPECTED_REPOSITORY}/issues/comments/{PROTECTED_COMMENT_ID}"
+    ]
+    if origin == "connector":
+        live["performed_via_github_app"] = {"id": 1144995}
+    else:
+        live.pop("performed_via_github_app")
+    with pytest.raises(ValueError, match="native non-App owner authorization"):
+        preflight.evaluate_admission(api, event=_protected_owner_reconciliation_event())
+
+
+@pytest.mark.parametrize("origin", ["connector", "missing"])
+def test_owner_comment_event_rejects_app_mediated_claim(
+    monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    _configure_protected_comment_env(monkeypatch)
+    event = _protected_comment_event()
+    if origin == "connector":
+        event["comment"]["performed_via_github_app"] = {"id": 1144995}
+    else:
+        event["comment"].pop("performed_via_github_app")
+    with pytest.raises(ValueError, match="invalid native provenance"):
+        preflight.evaluate_admission(
+            _protected_owner_reconciliation_api(), event=event, event_name="issue_comment"
+        )
 
 
 def _duplicate_exact_protected_owner_api() -> ScheduledOwnerFakeAPI:

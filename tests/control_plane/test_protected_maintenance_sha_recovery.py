@@ -40,6 +40,7 @@ def comment(merge: str = STALE, **overrides: object) -> dict:
         "id": 71,
         "body": owner.exact_comment(subject(merge)),
         "user": USER.copy(),
+        "performed_via_github_app": None,
         "created_at": "2026-11-24T18:40:30Z",
         "updated_at": "2026-11-24T18:40:30Z",
         "issue_url": f"https://api.github.com/repos/{REPO}/issues/474",
@@ -92,6 +93,8 @@ def test_regenerated_sha_requires_new_authorization_even_with_same_tree() -> Non
         "already-current",
         "exhausted",
         "no-previous",
+        "connector-origin",
+        "missing-origin",
     ],
 )
 def test_owner_recovery_fails_closed_on_unreviewed_drift(mutation: str) -> None:
@@ -122,6 +125,10 @@ def test_owner_recovery_fails_closed_on_unreviewed_drift(mutation: str) -> None:
         api.objects.update({sha: merge_object(sha) for sha in merges})
     elif mutation == "no-previous":
         api.rows = []
+    elif mutation == "connector-origin":
+        api.rows[0]["performed_via_github_app"] = {"id": 1144995}
+    elif mutation == "missing-origin":
+        api.rows[0].pop("performed_via_github_app")
     with pytest.raises(ValueError):
         owner.require_bounded_merge_sha_recovery(api, subject(), failed_gate_wake=True)
 
