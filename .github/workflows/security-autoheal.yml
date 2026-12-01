@@ -132,21 +132,35 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Revalidate exact current-main security controller before mutation
+        id: revision
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           live_main="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha)"
-          test "$live_main" = "$GITHUB_SHA"
+          [[ "$live_main" =~ ^[0-9a-f]{40}$ ]]
+          current=false
+          if [ "$live_main" = "$GITHUB_SHA" ]; then
+            current=true
+          else
+            echo "Security reconciliation superseded by accepted-main advance; no mutation authorized."
+          fi
+          printf 'current=%s\n' "$current" >> "$GITHUB_OUTPUT"
+      - name: Record superseded reconciliation phase without mutation
+        if: steps.revision.outputs.current == 'false'
+        run: echo "Security reconciliation superseded by accepted-main advance; no mutation authorized."
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11.16'
       - name: Validate trusted security mutation controller
+        if: steps.revision.outputs.current == 'true'
         run: python .github/scripts/security_autoheal.py --validate-config --self-test
       - name: Require accepted-main dependency validation before security mutation
+        if: steps.revision.outputs.current == 'true'
         id: post_merge_barrier
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -241,6 +255,7 @@ jobs:
         with:
           python-version: '3.11.16'
       - name: Revalidate exact current-main owner-review controller
+        id: revision
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -248,8 +263,19 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/main"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           live_main="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha)"
-          test "$live_main" = "$GITHUB_SHA"
+          [[ "$live_main" =~ ^[0-9a-f]{40}$ ]]
+          current=false
+          if [ "$live_main" = "$GITHUB_SHA" ]; then
+            current=true
+          else
+            echo "Security owner approval superseded by accepted-main advance; no review credential used."
+          fi
+          printf 'current=%s\n' "$current" >> "$GITHUB_OUTPUT"
+      - name: Record superseded owner phase without mutation
+        if: steps.revision.outputs.current == 'false'
+        run: echo "Security owner approval superseded by accepted-main advance; no review credential used."
       - name: Require accepted-main dependency validation before security owner approval
+        if: steps.revision.outputs.current == 'true'
         id: post_merge_barrier
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -300,6 +326,7 @@ jobs:
         with:
           python-version: '3.11.16'
       - name: Revalidate exact current-main security merge controller
+        id: revision
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -307,8 +334,19 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/main"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           live_main="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha)"
-          test "$live_main" = "$GITHUB_SHA"
+          [[ "$live_main" =~ ^[0-9a-f]{40}$ ]]
+          current=false
+          if [ "$live_main" = "$GITHUB_SHA" ]; then
+            current=true
+          else
+            echo "Security merge superseded by accepted-main advance; no merge authorized."
+          fi
+          printf 'current=%s\n' "$current" >> "$GITHUB_OUTPUT"
+      - name: Record superseded merge phase without mutation
+        if: steps.revision.outputs.current == 'false'
+        run: echo "Security merge superseded by accepted-main advance; no merge authorized."
       - name: Require accepted-main dependency validation before security merge
+        if: steps.revision.outputs.current == 'true'
         id: post_merge_barrier
         env:
           GITHUB_TOKEN: ${{ github.token }}

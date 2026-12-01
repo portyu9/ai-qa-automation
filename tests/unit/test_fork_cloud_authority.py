@@ -69,6 +69,29 @@ def test_autoheal_credentialed_artifact_steps_require_strict_pins() -> None:
                 _verify_workflow_text("security-autoheal.yml", workflow.replace(source, swapped, 1))
 
 
+@pytest.mark.parametrize(
+    ("job", "barrier"),
+    [
+        ("reconcile", "Require accepted-main dependency validation before security mutation"),
+        ("approve", "Require accepted-main dependency validation before security owner approval"),
+        ("merge", "Require accepted-main dependency validation before security merge"),
+    ],
+)
+def test_security_autoheal_cloud_verifier_refuses_superseded_barrier_bypass(
+    job: str, barrier: str
+) -> None:
+    from scripts import ci_contract_base as contract_base
+
+    source = (ROOT / ".github/workflows/security-autoheal.yml").read_text(encoding="utf-8")
+    step = contract_base._step_block(contract_base._job_block(source, job), barrier)
+    guard = "        if: steps.revision.outputs.current == 'true'\n"
+    assert guard in step
+    changed = step.replace(guard, "", 1)
+    assert changed != step
+    with pytest.raises(ValueError, match="reviewed credential consumers moved or changed"):
+        _verify_workflow_text("security-autoheal.yml", source.replace(step, changed, 1))
+
+
 def _reviewed_manual_secret_payload() -> str:
     return """jobs:
   model-smoke:
