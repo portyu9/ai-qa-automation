@@ -2880,7 +2880,6 @@ def test_current_main_ci_wake_rejects_disguised_legacy_trusted_gate_run(
         ci_contract.verify_ci_contract(root)
 
 
-
 @pytest.mark.parametrize(
     ("job", "barrier", "error"),
     [
