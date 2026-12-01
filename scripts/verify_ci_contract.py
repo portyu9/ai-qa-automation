@@ -66,10 +66,13 @@ EXPECTED_RELEASE_CANDIDATE_WORKFLOW_BLOB_SHA = (
     "49c3d4d79fd67602160b7752f1da345a7ad4dd61"  # pragma: allowlist secret
 )
 EXPECTED_DEPENDENCY_GOVERNANCE_PR_WORKFLOW_BLOB_SHA = (
-    "3dc5369a47e903544f6e7e0f59579d4c82448cff"  # pragma: allowlist secret
+    "911b3a067e47292bfafca012be3fe7ad41b40a62"  # pragma: allowlist secret
 )
 EXPECTED_DEPENDENCY_GOVERNANCE_WORKFLOW_BLOB_SHA = (
-    "1f99deec256125d5fdc88b6d79f83c0c8580964b"  # pragma: allowlist secret
+    "3681203107f727f614af2dd732f5b6f866cd0161"  # pragma: allowlist secret
+)
+EXPECTED_DEPENDENCY_OWNER_WAKE_SCRIPT_BLOB_SHA = (
+    "2bdba23c211392427b12ccc56890a9c0f7d8df8a"  # pragma: allowlist secret
 )
 EXPECTED_DEPENDENCY_TRUSTED_MERGE_WORKFLOW_BLOB_SHA = (
     "f5f588d63076f3c366dba9fcfd8520a5c144aac1"  # pragma: allowlist secret
@@ -772,6 +775,7 @@ def _verify_dependency_governance_pr_workflow(text: str) -> dict[str, Any]:
             "      - '.github/scripts/dependency_lock_compiler.py'",
             "      - '.github/scripts/dependency_promotion.py'",
             "      - '.github/scripts/dependency_recovery.py'",
+            "      - '.github/scripts/dependency_owner_wake.py'",
             "      - '.github/scripts/dependency_recovery_selfcheck.py'",
             "      - '.github/scripts/dependency_workflow_shell_selfcheck.py'",
             "      - '.github/scripts/trusted_qualification.py'",
@@ -848,10 +852,12 @@ def _verify_dependency_governance_pr_workflow(text: str) -> dict[str, Any]:
         "      - name: Compile governance control plane",
         ".github/scripts/dependency_trusted_merge.py",
         ".github/scripts/dependency_user_approval.py",
+        ".github/scripts/dependency_owner_wake.py",
         "      - name: Validate governance and recovery configuration",
         "      - name: Exercise fail-closed policy self-checks",
         "python .github/scripts/dependency_governance_selfcheck.py",
         "python .github/scripts/dependency_promotion.py --self-test",
+        "python .github/scripts/dependency_owner_wake.py --self-test",
         "python .github/scripts/dependency_recovery_selfcheck.py",
         "      - name: Parse all privileged governance Bash blocks and negative regression fixtures",
         "python .github/scripts/dependency_workflow_shell_selfcheck.py",
@@ -1833,7 +1839,10 @@ def _verify_dependency_governance_workflow(text: str) -> dict[str, Any]:
         (
             "on:",
             "  workflow_run:",
-            '    workflows: [CodeQL, "Trusted current-main CI wake"]',
+            "    workflows:",
+            "      - CodeQL",
+            '      - "Trusted current-main CI wake"',
+            '      - "Trusted PR Auto Gate — ƳƤ AI QA Automation Framework"',
             "    types: [completed]",
             "    branches:",
             "      - main",
@@ -1918,7 +1927,8 @@ def _verify_dependency_governance_workflow(text: str) -> dict[str, Any]:
         "        startsWith(github.event.workflow_run.head_branch, 'dependabot/') ||\n"
         "        startsWith(github.event.workflow_run.head_branch, "
         "'automation/dependency-promotion-')) &&",
-        "       (github.event.workflow_run.name != 'Trusted current-main CI wake' ||",
+        "       ((github.event.workflow_run.name != 'Trusted current-main CI wake' &&",
+        "         github.event.workflow_run.name != 'Trusted PR Auto Gate — ƳƤ AI QA Automation Framework') ||",
         "        (github.event.workflow_run.event == 'schedule' &&",
         "         github.event.workflow_run.conclusion == 'success' &&",
         "         github.event.workflow_run.head_sha == github.sha)))",
@@ -1932,9 +1942,13 @@ def _verify_dependency_governance_workflow(text: str) -> dict[str, Any]:
         "      - name: Checkout exact trusted default-branch recovery revision",
         "          ref: ${{ github.sha }}",
         "      - name: Verify exact current-main recovery revision",
-        "      - name: Authenticate owner-scheduled exact-main CI wake",
+        "      - name: Authenticate canonical independent owner-scheduled exact-main wake",
         "        id: authenticated_wake",
-        "        if: steps.revision.outputs.current == 'true' && github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Trusted current-main CI wake'",
+        "        if: >-",
+        "          steps.revision.outputs.current == 'true' &&",
+        "          github.event_name == 'workflow_run' &&",
+        "          (github.event.workflow_run.name == 'Trusted current-main CI wake' ||",
+        "           github.event.workflow_run.name == 'Trusted PR Auto Gate — ƳƤ AI QA Automation Framework')",
         "        id: revision",
         "      - name: Validate read-only dependency recovery policy",
         "      - name: Inspect exact accepted-main dependency validation state",
@@ -1946,32 +1960,40 @@ def _verify_dependency_governance_workflow(text: str) -> dict[str, Any]:
             raise ValueError("dependency post-merge state inspection drifted")
 
     schedule_wake = base._semantic_text(
-        base._step_block(state_job, "Authenticate owner-scheduled exact-main CI wake")
+        base._step_block(
+            state_job,
+            "Authenticate canonical independent owner-scheduled exact-main wake",
+        )
     )
     for fragment in (
-        "        if: steps.revision.outputs.current == 'true' && github.event_name == 'workflow_run' && github.event.workflow_run.name == 'Trusted current-main CI wake'",
-        "          GH_TOKEN: ${{ github.token }}",
+        "        if: >-",
+        "          steps.revision.outputs.current == 'true' &&",
+        "          github.event_name == 'workflow_run' &&",
+        "          (github.event.workflow_run.name == 'Trusted current-main CI wake' ||",
+        "           github.event.workflow_run.name == 'Trusted PR Auto Gate — ƳƤ AI QA Automation Framework')",
+        "          GITHUB_TOKEN: ${{ github.token }}",
+        "          WAKE_NAME: ${{ github.event.workflow_run.name }}",
         "          WAKE_RUN_ID: ${{ github.event.workflow_run.id }}",
-        'gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${WAKE_RUN_ID}"',
-        ".id == $run and",
-        '.name == "Trusted current-main CI wake"',
-        '.path == ".github/workflows/current-main-ci-wake.yml"',
-        '.event == "schedule"',
-        ".run_attempt == 1",
-        '.status == "completed" and .conclusion == "success"',
-        '.head_branch == "main" and .head_sha == $sha',
-        ".repository.full_name == $repo",
-        ".head_repository.full_name == $repo",
-        '.actor.login == "portyu9" and .actor.id == 35150859',
-        '.triggering_actor.login == "portyu9" and .triggering_actor.id == 35150859',
-        "          printf 'verified=true\\n' >> \"$GITHUB_OUTPUT\"",
+        "          set -euo pipefail",
+        "python .github/scripts/dependency_owner_wake.py",
+        '            --run-id "$WAKE_RUN_ID"',
+        '            --name "$WAKE_NAME"',
+        '            --main-sha "$GITHUB_SHA"',
+        '            --github-output "$GITHUB_OUTPUT"',
     ):
         if fragment not in schedule_wake:
-            raise ValueError("dependency owner-scheduled CI wake provenance drifted")
-    if state_job.index("Authenticate owner-scheduled exact-main CI wake") > state_job.index(
+            raise ValueError("canonical independently scheduled owner wake provenance drifted")
+    if state_job.index("Authenticate canonical independent owner-scheduled exact-main wake") > state_job.index(
         "Validate read-only dependency recovery policy"
     ):
-        raise ValueError("dependency owner-scheduled CI wake verified after state inspection")
+        raise ValueError("owner schedule identity verified after post-merge state inspection")
+    if (
+        "python .github/scripts/dependency_owner_wake.py --self-test"
+        not in state_job
+        or "python .github/scripts/dependency_owner_wake.py --self-test"
+        not in govern_job
+    ):
+        raise ValueError("owner schedule wake adversarial regression tests were not executed")
 
     if _trusted_auto._job_permissions(validate_ci) != {
         "contents": "read",
@@ -2197,7 +2219,7 @@ def _verify_dependency_governance_workflow(text: str) -> dict[str, Any]:
         "trusted_code_source": "exact-current-main",
         "recovery_authority": "one-rerun-no-branch-mutation-no-merge",
         "post_merge_validation_recovery": (
-            "owner-schedule-or-authenticated-ci-wake-canonical-reusable-ci+codeql"
+            "owner-schedule-or-two-independently-authenticated-owner-schedule-wakes-ci+codeql"
         ),
         "post_merge_dispatch_authority": "none",
         "python_dependency_authority": "signed-dependabot-intent-to-deterministic-lock-promotion",
@@ -3910,6 +3932,17 @@ def verify_ci_contract(root: Path) -> dict[str, Any]:
     dependency_governance = _verify_dependency_governance_workflow(
         workflows["dependency-governance.yml"]
     )
+    # The owner-scheduled wake is an accepted-main security boundary.
+    # A PR changing its executable without revising this reviewed blob fails
+    # before any privileged reconciliation can obtain merge authority.
+    wake_source = root / ".github" / "scripts" / "dependency_owner_wake.py"
+    if wake_source.is_symlink() or not wake_source.is_file():
+        raise ValueError("owner schedule wake authenticator must be a regular file")
+    if (
+        base._git_blob_sha1(wake_source.read_text(encoding="utf-8"))
+        != EXPECTED_DEPENDENCY_OWNER_WAKE_SCRIPT_BLOB_SHA
+    ):
+        raise ValueError("owner schedule wake authenticator differs from reviewed source authority")
     dependency_trusted_merge = _verify_dependency_trusted_merge_workflow(
         workflows["dependency-trusted-merge.yml"]
     )
