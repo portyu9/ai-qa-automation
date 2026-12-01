@@ -49,6 +49,8 @@ class Stub:
         }
         self.related = [self.pr]
         self.calls: list[str] = []
+        self.latest_branch: dict | None = None
+        self.delete_404 = False
 
     def list_all(self, path: str, *, max_pages: int = 3) -> list[dict]:
         self.calls.append(path)
@@ -74,7 +76,11 @@ class Stub:
         if path == f"/repos/{REPO}/pulls/482":
             return deepcopy(self.pr)
         if path == f"/repos/{REPO}/branches/{NAME}":
-            return deepcopy(self.branch)
+            if self.delete_404:
+                raise RuntimeError(
+                    f"GitHub API GET failed with HTTP 404: /repos/{REPO}/branches/{NAME}"
+                )
+            return deepcopy(self.latest_branch or self.branch)
         raise AssertionError(f"unexpected GET: {path}")
 
 
@@ -175,3 +181,59 @@ def test_delete_authorization_errors_are_not_swallowed(monkeypatch: pytest.Monke
 
     with pytest.raises(PermissionError, match="denied"):
         cleanup.reconcile_integrated_owner_branches(stub, "fixture-token", MAIN, delete_ref=denied)
+
+
+def test_concurrent_branch_head_or_protection_change_preserves_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for latest in (
+        {"name": NAME, "protected": False, "commit": {"sha": "d" * 40}},
+        {"name": NAME, "protected": True, "commit": {"sha": HEAD}},
+    ):
+        stub = Stub()
+        stub.latest_branch = latest
+        assert run(stub, monkeypatch) == []
+
+
+def test_native_git_branch_auto_delete_404_is_safe_but_other_errors_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stub = Stub()
+    stub.delete_404 = True
+    assert run(stub, monkeypatch) == []
+
+    original_get = stub.get
+
+    def denied(path: str) -> object:
+        if path == f"/repos/{REPO}/branches/{NAME}":
+            raise RuntimeError(
+                f"GitHub API GET failed with HTTP 403: /repos/{REPO}/branches/{NAME}"
+            )
+        return original_get(path)
+
+    stub.get = denied
+    with pytest.raises(RuntimeError, match="HTTP 403"):
+        run(stub, monkeypatch)
+
+
+def test_main_movement_before_final_delete_preserves_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stub = Stub()
+    calls = 0
+
+    def changing_main(_api: object) -> str:
+        nonlocal calls
+        calls += 1
+        return MAIN if calls == 1 else "d" * 40
+
+    monkeypatch.setattr(cleanup, "_current_main", changing_main)
+    removed: list[str] = []
+    outcome = cleanup.reconcile_integrated_owner_branches(
+        stub,
+        "fixture-token",
+        MAIN,
+        delete_ref=lambda _token, name: removed.append(name),
+    )
+    assert outcome["deleted"] == 0
+    assert removed == []
