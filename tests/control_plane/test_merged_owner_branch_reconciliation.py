@@ -298,7 +298,6 @@ def test_live_api_accepts_compare_triple_dot_but_rejects_traversal(
     assert len(seen) == 1
 
 
-
 def test_post_merge_cleanup_entrypoint_exact_sha(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
