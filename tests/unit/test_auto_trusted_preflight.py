@@ -884,7 +884,6 @@ def test_protected_owner_reconciliation_authorization_ignores_non_owner_comment(
     )
 
 
-
 @pytest.mark.parametrize("origin", ["connector", "missing"])
 def test_connector_attributed_owner_comment_cannot_authorize(
     monkeypatch: pytest.MonkeyPatch, origin: str
