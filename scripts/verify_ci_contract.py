@@ -110,10 +110,10 @@ EXPECTED_PROTECTED_MAINTENANCE_SCRIPT_BLOB_SHA = (
 # Adopt the sole accepted, signed native Dependabot #419 merger workflow identity.
 # Superseded v7.0.0 Git object is no longer a valid authority.
 EXPECTED_PROTECTED_MAINTENANCE_MERGE_WORKFLOW_BLOB_SHA = (
-    "7e9f9c301780103e536ac78b931fd01b56dc264f"  # pragma: allowlist secret
+    "2b4e0900e3ce5f417ca88734f1529d7da3a16b8f"  # pragma: allowlist secret
 )
 EXPECTED_PROTECTED_MAINTENANCE_MERGER_BLOB_SHA = (
-    "9e60647dcbdc2a6bf36d4afbdcf7f4881dd44457"  # pragma: allowlist secret
+    "eaa504f493c6bf0c8b56a7cb967f4d25cb42f45a"  # pragma: allowlist secret
 )
 EXPECTED_AUTOMATIC_WORKFLOW_BLOB_SHA = EXPECTED_ORDINARY_CI_WORKFLOW_BLOB_SHA
 
@@ -3807,6 +3807,7 @@ def _require_reviewed_protected_action_pin_variant(
     *,
     expected_blob_sha: str,
     description: str,
+    pin_counts: dict[str, int] | None = None,
 ) -> None:
     """Reconstruct the exact reviewed blob after replacing ONLY two pin lines.
 
@@ -3831,7 +3832,12 @@ def _require_reviewed_protected_action_pin_variant(
             re.MULTILINE,
         )
         pins = list(pattern.finditer(text))
-        if len(pins) != 1:
+        expected_count = (pin_counts or {}).get(action, 1)
+        if len(pins) != expected_count:
+            raise ValueError(f"{description} workflow differs from reviewed authority")
+        # Multi-job protected maintenance workflows must pin every occurrence
+        # to the same exact signed upstream action revision. No split authority.
+        if len({(pin.group("sha"), pin.group("version")) for pin in pins}) != 1:
             raise ValueError(f"{description} workflow differs from reviewed authority")
         pin = pins[0]
         version = tuple(int(part) for part in pin.group("version").split("."))
@@ -3844,7 +3850,7 @@ def _require_reviewed_protected_action_pin_variant(
         original = f"        uses: {action}@{baseline_sha} # v" + ".".join(
             str(part) for part in baseline_version
         )
-        normalized = normalized.replace(pin.group(0), original, 1)
+        normalized = pattern.sub(original, normalized)
 
     if base._git_blob_sha1(normalized) != expected_blob_sha:
         raise ValueError(f"{description} workflow differs from reviewed authority")
@@ -3865,6 +3871,7 @@ def _require_reviewed_protected_terminal_merger(text: str) -> None:
         text,
         expected_blob_sha=EXPECTED_PROTECTED_MAINTENANCE_MERGE_WORKFLOW_BLOB_SHA,
         description="protected maintenance merger",
+        pin_counts={"actions/checkout": 2, "actions/setup-python": 2},
     )
 
 
