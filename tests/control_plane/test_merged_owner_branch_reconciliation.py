@@ -39,7 +39,15 @@ class Stub:
             "protected": False,
             "commit": {"sha": HEAD},
         }
-        self.open_prs: list[dict] = []
+        # Open signed Dependabot branches must never be inspected for deletion.
+        self.open_prs: list[dict] = [
+            {
+                "head": {
+                    "ref": "dependabot/pip/httpx-gte-0.28-and-lt-0.30",
+                    "repo": {"full_name": REPO},
+                }
+            }
+        ]
         self.compare = {
             "status": "behind",
             "ahead_by": 0,
@@ -58,6 +66,11 @@ class Stub:
             return [
                 deepcopy(self.branch),
                 {"name": "main", "protected": True, "commit": {"sha": MAIN}},
+                {
+                    "name": "dependabot/pip/httpx-gte-0.28-and-lt-0.30",
+                    "protected": False,
+                    "commit": {"sha": "d" * 40},
+                },
             ]
         if path == f"/repos/{REPO}/pulls?state=open&base=main":
             return deepcopy(self.open_prs)
@@ -103,6 +116,7 @@ def test_exact_merged_owner_branch_is_pruned_and_open_bot_is_preserved(
     stub = Stub()
     assert run(stub, monkeypatch) == [NAME]
     assert f"/repos/{REPO}/pulls/482" in stub.calls
+    assert f"/repos/{REPO}/commits/{'d' * 40}/pulls?per_page=100" not in stub.calls
     assert stub.calls.count(f"/repos/{REPO}/pulls?state=open&base=main") == 2
 
 
