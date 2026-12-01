@@ -19,6 +19,16 @@ def _copy_workflows(tmp_path: Path) -> Path:
     github_dir.mkdir(parents=True)
     shutil.copytree(ROOT / ".github" / "workflows", workflow_dir)
     shutil.copytree(ROOT / ".github" / "rulesets", github_dir / "rulesets")
+    # The new scheduled-owner authenticator is now part of the protected
+    # workflow contract. Negative workflow fixtures must supply its exact
+    # unmodified source; otherwise every mutation is falsely rejected at a
+    # missing-file precondition rather than at its intended trust boundary.
+    script_dir = github_dir / "scripts"
+    script_dir.mkdir()
+    shutil.copy2(
+        ROOT / ".github" / "scripts" / "dependency_owner_wake.py",
+        script_dir / "dependency_owner_wake.py",
+    )
     return root
 
 
