@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import json
 import sys
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -243,6 +244,40 @@ def test_durable_authorization_readback_binds_issue_owner_and_immutable_body() -
 
     with pytest.raises(ValueError, match="identifier"):
         owner.require_durable_owner_authorization(api, pr_number=403, comment_id=True, body=body)
+
+
+
+@pytest.mark.parametrize("origin", ["native", "connector", "omitted"])
+def test_native_owner_comment_write_acknowledgment_rejects_app_proxy(
+    monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    body = owner.exact_comment(_subject())
+    response = {
+        "id": 28,
+        "body": body,
+        "user": {"login": "portyu9", "id": 35150859, "type": "User"},
+        "created_at": "2026-10-14T11:00:00Z",
+        "updated_at": "2026-10-14T11:00:00Z",
+        "performed_via_github_app": None,
+    }
+    if origin == "connector":
+        response["performed_via_github_app"] = {
+            "id": 1144995,
+            "slug": "chatgpt-codex-connector",
+        }
+    elif origin == "omitted":
+        del response["performed_via_github_app"]
+
+    def fake_urlopen(request: object, timeout: int) -> BytesIO:
+        assert timeout == 30
+        return BytesIO(json.dumps(response).encode("utf-8"))
+
+    monkeypatch.setattr(owner.urllib.request, "urlopen", fake_urlopen)
+    if origin == "native":
+        assert owner.publish_once("isolated-owner-fixture", 403, body) == 28
+    else:
+        with pytest.raises(ValueError, match="did not acknowledge"):
+            owner.publish_once("isolated-owner-fixture", 403, body)
 
 
 def test_issuer_publishes_and_reproves_without_borrowing_gate_workflow_identity(
