@@ -196,7 +196,6 @@ def test_owner_identity_mismatch_does_not_count_as_authorization() -> None:
         owner.existing_authorization(api, 403, owner.exact_comment(_subject()))
 
 
-
 @pytest.mark.parametrize("origin", ["connector", "missing"])
 def test_app_attributed_owner_comment_is_not_a_native_approval(origin: str) -> None:
     api = FakeAPI()
@@ -244,7 +243,6 @@ def test_durable_authorization_readback_binds_issue_owner_and_immutable_body() -
 
     with pytest.raises(ValueError, match="identifier"):
         owner.require_durable_owner_authorization(api, pr_number=403, comment_id=True, body=body)
-
 
 
 @pytest.mark.parametrize("origin", ["native", "connector", "omitted"])
