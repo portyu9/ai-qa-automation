@@ -44,7 +44,10 @@ def _pin(source: str, action: str) -> re.Match[str]:
     expected = 2 if "\n  post-merge-cleanup:\n" in source else 1
     assert len(rows) == expected
     # A protected two-job merger must never use split upstream action versions.
-    assert len({(m.group("sha"), m.group("major"), m.group("minor"), m.group("patch")) for m in rows}) == 1
+    assert (
+        len({(m.group("sha"), m.group("major"), m.group("minor"), m.group("patch")) for m in rows})
+        == 1
+    )
     return rows[0]
 
 
