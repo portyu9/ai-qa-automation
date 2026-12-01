@@ -22,6 +22,7 @@ from auto_protected_maintenance_authorizer import (
     existing_authorization,
     require_passing_candidate_checks,
 )
+from merged_owner_branch_reconciliation import reconcile_integrated_owner_branches
 from auto_trusted_preflight import (
     EXPECTED_DEFAULT_BRANCH,
     EXPECTED_OWNER,
@@ -401,7 +402,18 @@ def main() -> None:
         repository=os.environ.get("GITHUB_REPOSITORY", ""),
         token=os.environ.get("GITHUB_TOKEN", ""),
     )
-    print(json.dumps(reconcile(api, os.environ.get("GITHUB_TOKEN", "")), sort_keys=True))
+    token = os.environ.get("GITHUB_TOKEN", "")
+    outcome = reconcile(api, token)
+    # Authenticated accepted-main jobs may prune merged refs only when no merge
+    # occurred in this run. A newly merged main is handled by its own wake.
+    if outcome.get("decision") == "no-trusted-protected-maintenance":
+        trusted_main = _require_sha(_current_main(api), label="cleanup trusted main")
+        if trusted_main != os.environ.get("GITHUB_SHA"):
+            raise ValueError("trusted main advanced before branch reconciliation")
+        outcome["mergedBranchCleanup"] = reconcile_integrated_owner_branches(
+            api, token, trusted_main
+        )
+    print(json.dumps(outcome, sort_keys=True))
 
 
 if __name__ == "__main__":

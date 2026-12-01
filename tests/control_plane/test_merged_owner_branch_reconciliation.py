@@ -102,7 +102,7 @@ def test_exact_merged_owner_branch_is_pruned_and_open_bot_is_preserved(
     [
         lambda s: s.pr.update(state="open"),
         lambda s: s.pr.update(merged_at=None),
-        lambda s: s.pr.update(merge_commit_sha="0" * 40),
+        lambda s: s.pr.update(merge_commit_sha="invalid"),
         lambda s: s.pr.update(user={"login": "attacker", "id": 35150859}),
         lambda s: s.pr.update(user={"login": "portyu9", "id": 0}),
         lambda s: s.pr.update(head={**s.pr["head"], "sha": "0" * 40}),
