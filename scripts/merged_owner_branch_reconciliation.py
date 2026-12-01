@@ -185,7 +185,18 @@ def reconcile_integrated_owner_branches(
             api.get(f"/repos/{EXPECTED_REPOSITORY}/pulls/{number}"),
             label="live merged PR",
         )
-        current = _live_branch(api, name)
+        try:
+            current = _live_branch(api, name)
+        except RuntimeError as exc:
+            # Native GitHub branch auto-delete can race an inventory read.
+            # Only an exact 404 for this already-verified ref is benign.
+            missing = (
+                f"GitHub API GET failed with HTTP 404: "
+                f"/repos/{EXPECTED_REPOSITORY}/branches/{urllib.parse.quote(name, safe='/')}"
+            )
+            if str(exc) == missing:
+                continue
+            raise
         if (
             not eligible_closed_owner_pr(detail, name=name, sha=sha)
             or detail["merge_commit_sha"] != merge_sha
