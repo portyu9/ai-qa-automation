@@ -262,9 +262,10 @@ def test_live_api_accepts_compare_triple_dot_but_rejects_traversal(
     seen: list[str] = []
 
     class Response:
-        headers: dict[str, str] = {}
+        def __init__(self) -> None:
+            self.headers: dict[str, str] = {}
 
-        def __enter__(self) -> "Response":
+        def __enter__(self) -> Response:
             return self
 
         def __exit__(self, *args: object) -> None:
