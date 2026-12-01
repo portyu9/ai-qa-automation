@@ -72,7 +72,7 @@ EXPECTED_DEPENDENCY_GOVERNANCE_WORKFLOW_BLOB_SHA = (
     "3681203107f727f614af2dd732f5b6f866cd0161"  # pragma: allowlist secret
 )
 EXPECTED_DEPENDENCY_OWNER_WAKE_SCRIPT_BLOB_SHA = (
-    "2bdba23c211392427b12ccc56890a9c0f7d8df8a"  # pragma: allowlist secret
+    "ff2db5f30375a374726d0854dee8c62ab7ca47a4"  # pragma: allowlist secret
 )
 EXPECTED_DEPENDENCY_TRUSTED_MERGE_WORKFLOW_BLOB_SHA = (
     "f5f588d63076f3c366dba9fcfd8520a5c144aac1"  # pragma: allowlist secret
@@ -1983,15 +1983,13 @@ def _verify_dependency_governance_workflow(text: str) -> dict[str, Any]:
     ):
         if fragment not in schedule_wake:
             raise ValueError("canonical independently scheduled owner wake provenance drifted")
-    if state_job.index("Authenticate canonical independent owner-scheduled exact-main wake") > state_job.index(
-        "Validate read-only dependency recovery policy"
-    ):
+    if state_job.index(
+        "Authenticate canonical independent owner-scheduled exact-main wake"
+    ) > state_job.index("Validate read-only dependency recovery policy"):
         raise ValueError("owner schedule identity verified after post-merge state inspection")
     if (
-        "python .github/scripts/dependency_owner_wake.py --self-test"
-        not in state_job
-        or "python .github/scripts/dependency_owner_wake.py --self-test"
-        not in govern_job
+        "python .github/scripts/dependency_owner_wake.py --self-test" not in state_job
+        or "python .github/scripts/dependency_owner_wake.py --self-test" not in govern_job
     ):
         raise ValueError("owner schedule wake adversarial regression tests were not executed")
 
