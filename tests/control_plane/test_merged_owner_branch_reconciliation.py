@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -295,3 +296,89 @@ def test_live_api_accepts_compare_triple_dot_but_rejects_traversal(
         with pytest.raises(ValueError, match="absolute fixed-repository path"):
             api.get(unsafe)
     assert len(seen) == 1
+
+
+def test_post_merge_cleanup_entrypoint_exact_sha(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    client = object()
+    calls: list[tuple[object, str, str]] = []
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    monkeypatch.setenv("MERGED_SUBJECT_SHA", MAIN)
+    monkeypatch.setenv("GITHUB_TOKEN", "trusted-fixture-token")
+    monkeypatch.setenv("GITHUB_API_URL", "https://api.github.com")
+    monkeypatch.setattr(cleanup, "GitHubAPI", lambda **_kwargs: client)
+
+    def execute(api: object, token: str, sha: str) -> dict[str, int]:
+        calls.append((api, token, sha))
+        return {"deleted": 3, "preserved": 0, "considered": 4}
+
+    monkeypatch.setattr(cleanup, "reconcile_integrated_owner_branches", execute)
+    cleanup.main()
+    report = json.loads(capsys.readouterr().out)
+    assert report == {
+        "acceptedMainSha": MAIN,
+        "decision": "verified-post-merge-branch-cleanup",
+        "mergedBranchCleanup": {"deleted": 3, "preserved": 0, "considered": 4},
+    }
+    assert calls == [(client, "trusted-fixture-token", MAIN)]
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "message"),
+    [
+        ("GITHUB_REPOSITORY", "attacker/repo", "first-attempt authority"),
+        ("GITHUB_REF", "refs/heads/other", "first-attempt authority"),
+        ("GITHUB_RUN_ATTEMPT", "2", "first-attempt authority"),
+        ("MERGED_SUBJECT_SHA", "invalid", "verified merge SHA"),
+        ("GITHUB_TOKEN", "", "authenticated GitHub token"),
+    ],
+)
+def test_post_merge_cleanup_entrypoint_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    value: str,
+    message: str,
+) -> None:
+    for name, item in {
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "MERGED_SUBJECT_SHA": MAIN,
+        "GITHUB_TOKEN": "trusted-fixture-token",
+    }.items():
+        monkeypatch.setenv(name, item)
+    monkeypatch.setenv(key, value)
+    monkeypatch.setattr(
+        cleanup,
+        "GitHubAPI",
+        lambda **_kwargs: pytest.fail("no API call before exact-authority admission"),
+    )
+    with pytest.raises(ValueError, match=message):
+        cleanup.main()
+
+
+def test_post_merge_cleanup_entrypoint_propagates_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for name, item in {
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "MERGED_SUBJECT_SHA": MAIN,
+        "GITHUB_TOKEN": "trusted-fixture-token",
+    }.items():
+        monkeypatch.setenv(name, item)
+    monkeypatch.setattr(cleanup, "GitHubAPI", lambda **_kwargs: object())
+
+    def reject(*_args: object) -> None:
+        raise RuntimeError("GitHub DELETE ref rejected: 403")
+
+    monkeypatch.setattr(cleanup, "reconcile_integrated_owner_branches", reject)
+    with pytest.raises(RuntimeError, match="403"):
+        cleanup.main()
+    assert capsys.readouterr().out == ""

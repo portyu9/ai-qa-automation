@@ -41,13 +41,21 @@ PIN_RE = re.compile(
 
 def _pin(source: str, action: str) -> re.Match[str]:
     rows = [m for m in PIN_RE.finditer(source) if m.group("action") == action]
-    assert len(rows) == 1
+    expected = 2 if "\n  post-merge-cleanup:\n" in source else 1
+    assert len(rows) == expected
+    # A protected two-job merger must never use split upstream action versions.
+    assert (
+        len({(m.group("sha"), m.group("major"), m.group("minor"), m.group("patch")) for m in rows})
+        == 1
+    )
     return rows[0]
 
 
 def _repin(source: str, old_line: str, new_line: str) -> str:
-    assert source.count(old_line) == 1 and new_line != old_line
-    return source.replace(old_line, new_line, 1)
+    count = source.count(old_line)
+    expected = 2 if "\n  post-merge-cleanup:\n" in source else 1
+    assert count == expected and new_line != old_line
+    return source.replace(old_line, new_line)
 
 
 def _candidate(pin: re.Match[str], *, sha: str, bump: str) -> str:

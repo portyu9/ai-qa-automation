@@ -121,3 +121,48 @@ jobs:
           test "$CODEQL_RESULT" = "success"
           test "$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha)" = "$SUBJECT_SHA"
           echo "Validated exact accepted-main protected maintenance subject $SUBJECT_SHA"
+
+  post-merge-cleanup:
+    name: Reconcile exact merged owner branches after required post-merge checks
+    needs: [merge, post-merge-required]
+    if: >-
+      needs.merge.result == 'success' &&
+      needs.merge.outputs.subject_sha != '' &&
+      needs.post-merge-required.result == 'success'
+    environment:
+      name: protected-remediation-author
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Checkout exact post-merge-qualified accepted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.merge.outputs.subject_sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install reviewed cleanup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11.16'
+      - name: Reprove exact accepted merged main after both mandatory gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUBJECT_SHA: ${{ needs.merge.outputs.subject_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$GITHUB_RUN_ATTEMPT" = "1"
+          [[ "$SUBJECT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SUBJECT_SHA"
+          test "$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha)" = "$SUBJECT_SHA"
+      - name: Delete only unchanged and fully integrated owner PR heads
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGED_SUBJECT_SHA: ${{ needs.merge.outputs.subject_sha }}
+        run: |
+          set -euo pipefail
+          python scripts/merged_owner_branch_reconciliation.py
