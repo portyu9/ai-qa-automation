@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Bounded, fail-closed cleanup of fully integrated, unchanged owner PR heads.
 
-Runs exclusively from the already-authorized accepted-main protected merger job.
-Never uses PR-supplied code and never deletes a branch based on its name alone.
+Runs only from the accepted-main protected merger or its independent post-merge-
+qualified cleanup job. Never deletes a branch based on its name alone.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import urllib.error
 import urllib.parse
@@ -20,6 +21,7 @@ from auto_trusted_preflight import (
     EXPECTED_OWNER,
     EXPECTED_OWNER_ID,
     EXPECTED_REPOSITORY,
+    GitHubAPI,
     _current_main,
     _require_dict,
     _require_sha,
@@ -219,3 +221,37 @@ def reconcile_integrated_owner_branches(
             file=__import__("sys").stderr,
         )
     return {"deleted": deleted, "preserved": preserved, "considered": len(branches)}
+
+
+def main() -> None:
+    """Run only from a post-merge-gated job against an exact live main SHA."""
+    if (
+        os.environ.get("GITHUB_REPOSITORY") != EXPECTED_REPOSITORY
+        or os.environ.get("GITHUB_REF") != f"refs/heads/{EXPECTED_DEFAULT_BRANCH}"
+        or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+    ):
+        raise ValueError("merged-owner cleanup requires accepted-main first-attempt authority")
+    main_sha = _require_sha(os.environ.get("MERGED_SUBJECT_SHA"), label="verified merge SHA")
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not token:
+        raise ValueError("merged-owner cleanup requires authenticated GitHub token")
+    api = GitHubAPI(
+        api_url=os.environ.get("GITHUB_API_URL", ""),
+        repository=EXPECTED_REPOSITORY,
+        token=token,
+    )
+    outcome = reconcile_integrated_owner_branches(api, token, main_sha)
+    print(
+        json.dumps(
+            {
+                "decision": "verified-post-merge-branch-cleanup",
+                "acceptedMainSha": main_sha,
+                "mergedBranchCleanup": outcome,
+            },
+            sort_keys=True,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()
