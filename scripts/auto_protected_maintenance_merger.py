@@ -22,7 +22,6 @@ from auto_protected_maintenance_authorizer import (
     existing_authorization,
     require_passing_candidate_checks,
 )
-from merged_owner_branch_reconciliation import reconcile_integrated_owner_branches
 from auto_trusted_preflight import (
     EXPECTED_DEFAULT_BRANCH,
     EXPECTED_OWNER,
@@ -38,6 +37,7 @@ from auto_trusted_preflight import (
     _require_sha,
     _resolve_subject,
 )
+from merged_owner_branch_reconciliation import reconcile_integrated_owner_branches
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "scripts"))
 from trusted_status import TrustedStatusError, require_automatic_trusted_gate
