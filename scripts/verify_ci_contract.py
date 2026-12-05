@@ -119,6 +119,13 @@ EXPECTED_AUTOMATIC_WORKFLOW_BLOB_SHA = EXPECTED_ORDINARY_CI_WORKFLOW_BLOB_SHA
 
 _trusted_auto.EXPECTED_WORKFLOW_NAMES = EXPECTED_WORKFLOW_NAMES
 _trusted_auto._base.EXPECTED_WORKFLOW_NAMES = EXPECTED_WORKFLOW_NAMES
+# Preserve the hash-frozen verifier base. Security incident reporting alone may
+# use the precisely pinned github-script action; CI and other workflow contexts
+# retain the existing deny-by-default action identity policy.
+_trusted_auto._base.ADDITIONAL_ALLOWED_ACTION_WORKFLOWS["actions/github-script"] = (
+    frozenset({"security.yml"})
+)
+
 _trusted_auto._base.ADDITIONAL_ALLOWED_ACTION_WORKFLOWS["actions/create-github-app-token"] = (
     frozenset(
         {"dependency-governance.yml", "protected-security-remediation.yml", "security-autoheal.yml"}
