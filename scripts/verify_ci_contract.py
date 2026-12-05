@@ -221,7 +221,12 @@ def _verify_native_scheduled_sentinel_gate(text: str, *, workflow: str, job: str
     for clause in required:
         if clause not in job_text:
             raise ValueError(f"{workflow}.yml scheduled sentinel gate missing: {clause}")
-    if semantic.count("Ruleset Drift Sentinel — ƳƤ AI QA Automation Framework") != 2:
+    # Count each independent authority boundary rather than scanning every job.
+    # The incident consumer also re-attests the sentinel name and is separately
+    # validated, so a global count of two incorrectly rejects safe reporting.
+    sentinel_name = "Ruleset Drift Sentinel — ƳƤ AI QA Automation Framework"
+    trigger = base._semantic_text(base._top_level_block(text, "on"))
+    if trigger.count(sentinel_name) != 1 or job_text.count(sentinel_name) != 1:
         raise ValueError(
             f"{workflow}.yml expected one approved wake trigger and one attested source"
         )
