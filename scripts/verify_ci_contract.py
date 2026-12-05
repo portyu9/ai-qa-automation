@@ -183,7 +183,6 @@ def _verify_ordinary_checkout_binding(text: str) -> int:
 def _verify_native_scheduled_sentinel_gate(text: str, *, workflow: str, job: str) -> None:
     """Bind native badge workflows to one real owner-scheduled main execution."""
     base = _trusted_auto._base
-    semantic = base._semantic_text(text)
     job_text = base._semantic_text(base._job_block(text, job))
     required = (
         "    if: >-",
