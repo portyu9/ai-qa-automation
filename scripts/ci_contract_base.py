@@ -23,7 +23,12 @@ ADDITIONAL_ALLOWED_ACTION_IDENTITIES = {
     "github/codeql-action/init",
     "github/codeql-action/analyze",
 }
-ADDITIONAL_ALLOWED_ACTION_WORKFLOWS: dict[str, frozenset[str]] = {}
+# The incident reporter is issue-only and restricted to the independently
+# verified security workflow; all other workflows still reject github-script.
+# The security contract separately pins this action to its exact reviewed SHA.
+ADDITIONAL_ALLOWED_ACTION_WORKFLOWS: dict[str, frozenset[str]] = {
+    "actions/github-script": frozenset({"security.yml"}),
+}
 AUTOMATIC_REQUIRED_JOBS = (
     "quality",
     "deterministic-evals",
