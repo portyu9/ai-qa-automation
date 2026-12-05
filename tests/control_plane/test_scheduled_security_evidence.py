@@ -24,6 +24,77 @@ def test_native_security_keeps_scanners_and_fail_closed_terminal_gate() -> None:
     assert result["terminal_check"] == "security-gate"
 
 
+def test_security_incident_is_live_sentinel_bound_and_issue_only() -> None:
+    text = SECURITY.read_text(encoding="utf-8")
+    # The native workflow retains its independent sentinel wake; incident
+    # publication is strictly an issue side-effect, not security qualification.
+    assert "\n  schedule:\n" not in text
+    assert "    needs: [security-scan, security-gate]" in text
+    assert "      issues: write" in text
+    assert "      actions: read" in text
+    assert "github.rest.actions.getWorkflowRun({" in text
+    assert "main.data.object.sha !== context.sha" in text
+    result = contract._verify_security_evidence_workflow(text)
+    assert result["terminal_check"] == "security-gate"
+
+
+@pytest.mark.parametrize(
+    ("needle", "replacement"),
+    [
+        ("      issues: write", "      contents: write"),
+        (
+            "    needs: [security-scan, security-gate]",
+            "    needs: [security-scan]",
+        ),
+        (
+            "         github.event.workflow_run.run_attempt == 1 &&",
+            "         github.event.workflow_run.run_attempt > 0 &&",
+        ),
+        (
+            "         github.event.workflow_run.head_sha == github.sha &&",
+            "         github.event.workflow_run.head_sha != github.sha &&",
+        ),
+        (
+            "github.rest.actions.getWorkflowRun({",
+            "github.rest.actions.getWorkflowJob({",
+        ),
+        (
+            "run.path === '.github/workflows/ruleset-drift-sentinel.yml'",
+            "run.path !== '.github/workflows/ruleset-drift-sentinel.yml'",
+        ),
+        (
+            "run.run_attempt === 1",
+            "run.run_attempt > 0",
+        ),
+        (
+            "main.data.object.sha !== context.sha",
+            "main.data.object.sha === context.sha",
+        ),
+        (
+            "matching.length > 1",
+            "matching.length > 999",
+        ),
+        (
+            "process.env.GATE_RESULT !== 'success'",
+            "process.env.GATE_RESULT === 'success'",
+        ),
+        (
+            "      issues: write",
+            "      issues: read",
+        ),
+    ],
+)
+def test_security_incident_privileged_gate_mutations_fail_closed(
+    needle: str, replacement: str
+) -> None:
+    text = SECURITY.read_text(encoding="utf-8")
+    assert text.count(needle) == 1, needle
+    with pytest.raises(ValueError):
+        contract._verify_security_evidence_workflow(
+            text.replace(needle, replacement, 1)
+        )
+
+
 @pytest.mark.parametrize(
     ("needle", "replacement"),
     [
