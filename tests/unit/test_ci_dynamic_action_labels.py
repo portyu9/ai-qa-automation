@@ -86,6 +86,15 @@ def test_security_autoheal_download_pin_is_dynamic_but_strictly_scoped(
             }
         ),
     )
+    # The incident reporter is separately confined to the reviewed security workflow.
+    # This standalone base-module test must register the same narrow scope
+    # that verify_ci_contract registers in production, without editing the
+    # hash-frozen base module or approving github-script elsewhere.
+    monkeypatch.setitem(
+        base.ADDITIONAL_ALLOWED_ACTION_WORKFLOWS,
+        "actions/github-script",
+        frozenset({"security.yml"}),
+    )
     workflow = (ROOT / ".github/workflows/security-autoheal.yml").read_text(encoding="utf-8")
     base._verify_action_revisions(
         {
