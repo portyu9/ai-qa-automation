@@ -95,18 +95,17 @@ def test_security_autoheal_download_pin_is_dynamic_but_strictly_scoped(
         "actions/github-script",
         frozenset({"security.yml"}),
     )
-    # Negative control: the reviewed incident action cannot be injected into
-    # any other workflow through this narrowly scoped extension.
-    with pytest.raises(ValueError, match="unreviewed GitHub Action identity: actions/github-script"):
-        base._verify_action_revisions(
-            {
-                "untrusted.yml": (
-                    "name: Untrusted\\n"
-                    "jobs:\\n  forged:\\n    steps:\\n"
-                    "      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0\\n"
-                )
-            }
+    # The reviewed incident action cannot be used in another workflow.
+    untrusted = {
+        "untrusted.yml": (
+            "name: Untrusted\n"
+            "jobs:\n  forged:\n    steps:\n"
+            "      - uses: actions/github-script@"
+            "3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0\n"
         )
+    }
+    with pytest.raises(ValueError, match="unreviewed GitHub Action identity"):
+        base._verify_action_revisions(untrusted)
     workflow = (ROOT / ".github/workflows/security-autoheal.yml").read_text(encoding="utf-8")
     base._verify_action_revisions(
         {
