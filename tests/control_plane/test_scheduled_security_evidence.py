@@ -24,6 +24,17 @@ def test_native_security_keeps_scanners_and_fail_closed_terminal_gate() -> None:
     assert result["terminal_check"] == "security-gate"
 
 
+def test_incident_github_script_is_scoped_to_verified_security_workflow() -> None:
+    base = contract._trusted_auto._base
+    assert base.ADDITIONAL_ALLOWED_ACTION_WORKFLOWS["actions/github-script"] == frozenset(
+        {"security.yml"}
+    )
+    assert "actions/github-script" not in base.ADDITIONAL_ALLOWED_ACTION_IDENTITIES
+    security = SECURITY.read_text(encoding="utf-8")
+    assert "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3" in security
+    assert contract._verify_security_evidence_workflow(security)["terminal_check"] == "security-gate"
+
+
 def test_security_incident_is_live_sentinel_bound_and_issue_only() -> None:
     text = SECURITY.read_text(encoding="utf-8")
     # The native workflow retains its independent sentinel wake; incident
