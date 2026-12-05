@@ -32,7 +32,9 @@ def test_incident_github_script_is_scoped_to_verified_security_workflow() -> Non
     assert "actions/github-script" not in base.ADDITIONAL_ALLOWED_ACTION_IDENTITIES
     security = SECURITY.read_text(encoding="utf-8")
     assert "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3" in security
-    assert contract._verify_security_evidence_workflow(security)["terminal_check"] == "security-gate"
+    assert (
+        contract._verify_security_evidence_workflow(security)["terminal_check"] == "security-gate"
+    )
 
 
 def test_security_incident_is_live_sentinel_bound_and_issue_only() -> None:
@@ -101,9 +103,7 @@ def test_security_incident_privileged_gate_mutations_fail_closed(
     text = SECURITY.read_text(encoding="utf-8")
     assert text.count(needle) == 1, needle
     with pytest.raises(ValueError):
-        contract._verify_security_evidence_workflow(
-            text.replace(needle, replacement, 1)
-        )
+        contract._verify_security_evidence_workflow(text.replace(needle, replacement, 1))
 
 
 @pytest.mark.parametrize(
