@@ -119,6 +119,13 @@ EXPECTED_AUTOMATIC_WORKFLOW_BLOB_SHA = EXPECTED_ORDINARY_CI_WORKFLOW_BLOB_SHA
 
 _trusted_auto.EXPECTED_WORKFLOW_NAMES = EXPECTED_WORKFLOW_NAMES
 _trusted_auto._base.EXPECTED_WORKFLOW_NAMES = EXPECTED_WORKFLOW_NAMES
+# Preserve the hash-frozen verifier base. Security incident reporting alone may
+# use the precisely pinned github-script action; CI and other workflow contexts
+# retain the existing deny-by-default action identity policy.
+_trusted_auto._base.ADDITIONAL_ALLOWED_ACTION_WORKFLOWS["actions/github-script"] = frozenset(
+    {"security.yml"}
+)
+
 _trusted_auto._base.ADDITIONAL_ALLOWED_ACTION_WORKFLOWS["actions/create-github-app-token"] = (
     frozenset(
         {"dependency-governance.yml", "protected-security-remediation.yml", "security-autoheal.yml"}
@@ -176,7 +183,6 @@ def _verify_ordinary_checkout_binding(text: str) -> int:
 def _verify_native_scheduled_sentinel_gate(text: str, *, workflow: str, job: str) -> None:
     """Bind native badge workflows to one real owner-scheduled main execution."""
     base = _trusted_auto._base
-    semantic = base._semantic_text(text)
     job_text = base._semantic_text(base._job_block(text, job))
     required = (
         "    if: >-",
@@ -214,7 +220,12 @@ def _verify_native_scheduled_sentinel_gate(text: str, *, workflow: str, job: str
     for clause in required:
         if clause not in job_text:
             raise ValueError(f"{workflow}.yml scheduled sentinel gate missing: {clause}")
-    if semantic.count("Ruleset Drift Sentinel — ƳƤ AI QA Automation Framework") != 2:
+    # Count each independent authority boundary rather than scanning every job.
+    # The incident consumer also re-attests the sentinel name and is separately
+    # validated, so a global count of two incorrectly rejects safe reporting.
+    sentinel_name = "Ruleset Drift Sentinel — ƳƤ AI QA Automation Framework"
+    trigger = base._semantic_text(base._top_level_block(text, "on"))
+    if trigger.count(sentinel_name) != 1 or job_text.count(sentinel_name) != 1:
         raise ValueError(
             f"{workflow}.yml expected one approved wake trigger and one attested source"
         )
@@ -3807,6 +3818,75 @@ def _verify_security_evidence_workflow(text: str) -> dict[str, Any]:
         raise ValueError(
             "security.yml terminal gate must not execute external actions or consume credentials"
         )
+
+    # Privileged incident reporting must be a default-branch-only issue
+    # reconciliation consumer. The native scanner remains the independent
+    # fail-closed, unprivileged security qualification authority.
+    incident = base._semantic_text(base._job_block(text, "security-incident"))
+    required_incident = (
+        "    name: security-incident",
+        "    if: >-",
+        "      always() &&",
+        "      github.ref == 'refs/heads/main' &&",
+        "        github.event_name == 'push' ||",
+        "        (github.event_name == 'workflow_run' &&",
+        "         github.event.workflow_run.event == 'schedule' &&",
+        "         github.event.workflow_run.conclusion == 'success' &&",
+        "         github.event.workflow_run.run_attempt == 1 &&",
+        "         github.event.workflow_run.head_branch == 'main' &&",
+        "         github.event.workflow_run.head_repository.full_name == github.repository &&",
+        "         github.event.workflow_run.head_sha == github.sha &&",
+        "         needs.security-scan.result != 'skipped')",
+        "    needs: [security-scan, security-gate]",
+        "    runs-on: ubuntu-24.04",
+        "    timeout-minutes: 5",
+        "      actions: read",
+        "      contents: read",
+        "      issues: write",
+        "        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3",
+        "          GATE_RESULT: ${{ needs.security-gate.result }}",
+        "github.rest.actions.getWorkflowRun({",
+        "run.id === wake.id",
+        "run.name === expectedName",
+        "run.path === '.github/workflows/ruleset-drift-sentinel.yml'",
+        "run.event === 'schedule'",
+        "run.status === 'completed'",
+        "run.conclusion === 'success'",
+        "run.run_attempt === 1",
+        "run.head_sha === context.sha",
+        "run.head_branch === 'main'",
+        "run.repository?.full_name",
+        "run.head_repository?.full_name",
+        "created > Date.now() || Date.now() - created > 14400000",
+        "github.rest.git.getRef({ owner, repo, ref: 'heads/main' })",
+        "main.data.object.sha !== context.sha",
+        "const marker = '<!-- security-scan-incident:v1 -->'",
+        "!item.pull_request && String(item.body || '').includes(marker)",
+        "matching.length > 1",
+        "process.env.GATE_RESULT !== 'success'",
+        "github.rest.issues.create({",
+        "github.rest.issues.createComment({",
+        "github.rest.issues.update({",
+    )
+    for invariant in required_incident:
+        if invariant not in incident:
+            raise ValueError("security.yml issue-only sentinel incident missing: " + invariant)
+    if incident.count("actions/github-script@") != 1 or incident.count("issues: write") != 1:
+        raise ValueError("security incident action or issue-write capability is ambiguous")
+    if any(
+        forbidden in incident
+        for forbidden in (
+            "contents: write",
+            "actions: write",
+            "checks: write",
+            "security-events: write",
+            "id-token: write",
+            "${{ secrets.",
+            "${{ vars.",
+            "continue-on-error: true",
+        )
+    ):
+        raise ValueError("security incident exceeds issue-only accepted-main authority")
 
     return {
         "triggers": ["pull_request", "push", "workflow_run", "workflow_dispatch"],

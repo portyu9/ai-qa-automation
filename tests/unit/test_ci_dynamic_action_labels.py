@@ -86,6 +86,26 @@ def test_security_autoheal_download_pin_is_dynamic_but_strictly_scoped(
             }
         ),
     )
+    # The incident reporter is separately confined to the reviewed security workflow.
+    # This standalone base-module test must register the same narrow scope
+    # that verify_ci_contract registers in production, without editing the
+    # hash-frozen base module or approving github-script elsewhere.
+    monkeypatch.setitem(
+        base.ADDITIONAL_ALLOWED_ACTION_WORKFLOWS,
+        "actions/github-script",
+        frozenset({"security.yml"}),
+    )
+    # The reviewed incident action cannot be used in another workflow.
+    untrusted = {
+        "untrusted.yml": (
+            "name: Untrusted\n"
+            "jobs:\n  forged:\n    steps:\n"
+            "      - uses: actions/github-script@"
+            "3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0\n"
+        )
+    }
+    with pytest.raises(ValueError, match="unreviewed GitHub Action identity"):
+        base._verify_action_revisions(untrusted)
     workflow = (ROOT / ".github/workflows/security-autoheal.yml").read_text(encoding="utf-8")
     base._verify_action_revisions(
         {

@@ -138,3 +138,116 @@ jobs:
         run: |
           set -euo pipefail
           test "$SECURITY_SCAN" = "success"
+
+  security-incident:
+    name: security-incident
+    if: >-
+      always() &&
+      github.ref == 'refs/heads/main' &&
+      (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.event == 'schedule' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.run_attempt == 1 &&
+         github.event.workflow_run.head_branch == 'main' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.head_sha == github.sha &&
+         needs.security-scan.result != 'skipped')
+      )
+    needs: [security-scan, security-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Reconcile failed exact-main security scans into an actionable incident
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          GATE_RESULT: ${{ needs.security-gate.result }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            // The native Security scanner authenticates scheduled sentinel
+            // wakes independently. The issue-writer repeats that verification
+            // against the live upstream run before using its elevated token.
+            if (context.eventName === 'workflow_run') {
+              const wake = context.payload.workflow_run;
+              if (!wake || !Number.isSafeInteger(wake.id) || wake.id < 1) {
+                core.warning('Unrecognized upstream run; refusing incident writes.');
+                return;
+              }
+              const response = await github.rest.actions.getWorkflowRun({
+                owner, repo, run_id: wake.id,
+              });
+              const run = response.data;
+              const expectedName = 'Ruleset Drift Sentinel — ƳƤ AI QA Automation Framework';
+              const verified = (
+                run.id === wake.id &&
+                run.name === expectedName &&
+                run.path === '.github/workflows/ruleset-drift-sentinel.yml' &&
+                run.event === 'schedule' &&
+                run.status === 'completed' &&
+                run.conclusion === 'success' &&
+                run.run_attempt === 1 &&
+                run.head_sha === context.sha &&
+                run.head_branch === 'main' &&
+                run.repository?.full_name === context.repo.owner + '/' + context.repo.repo &&
+                run.head_repository?.full_name === context.repo.owner + '/' + context.repo.repo
+              );
+              const created = Date.parse(run.created_at || '');
+              if (!verified || !Number.isFinite(created) ||
+                  created > Date.now() || Date.now() - created > 14400000) {
+                core.warning('Unverified scheduled sentinel; refusing incident writes.');
+                return;
+              }
+            }
+            const main = await github.rest.git.getRef({ owner, repo, ref: 'heads/main' });
+            if (main.data.object.sha !== context.sha) {
+              core.warning('Security scan did not run against current main; incident remains unchanged.');
+              return;
+            }
+            const marker = '<!-- security-scan-incident:v1 -->';
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'open', per_page: 100,
+            });
+            const matching = issues.filter((item) =>
+              !item.pull_request && String(item.body || '').includes(marker)
+            );
+            if (matching.length > 1) {
+              throw new Error('Duplicate active security incidents require reconciliation.');
+            }
+            const existing = matching[0];
+            const failure = process.env.GATE_RESULT !== 'success';
+            const runUrl = `https://github.com/${owner}/${repo}/actions/runs/${context.runId}`;
+            if (failure && !existing) {
+              await github.rest.issues.create({
+                owner, repo,
+                title: 'Security gate failed on current main — remediation required',
+                body: [
+                  marker,
+                  'An exact-current-main security scan failed. Do not bypass the security gate.',
+                  `Affected main: \`${context.sha}\``,
+                  `Failed run: ${runUrl}`,
+                  'Investigate the hash-locked Python dev dependency audit, Bandit and detect-secrets evidence; the independent CodeQL controller remains separately authoritative. Merge a qualified fix.',
+                  'This is an incident marker, not a claim that remediation has been completed.',
+                ].join('\n\n'),
+              });
+              core.warning('Created security incident for failed exact-main gate.');
+            } else if (failure) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: existing.number,
+                body: `Security gate remains failed on exact main \`${context.sha}\`: ${runUrl}`,
+              });
+            } else if (existing) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: existing.number,
+                body: `Resolved by successful security gate on exact main \`${context.sha}\`: ${runUrl}`,
+              });
+              await github.rest.issues.update({
+                owner, repo, issue_number: existing.number, state: 'closed',
+                state_reason: 'completed',
+              });
+            }
