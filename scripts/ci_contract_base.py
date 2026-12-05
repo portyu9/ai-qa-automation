@@ -23,12 +23,7 @@ ADDITIONAL_ALLOWED_ACTION_IDENTITIES = {
     "github/codeql-action/init",
     "github/codeql-action/analyze",
 }
-ADDITIONAL_ALLOWED_ACTION_WORKFLOWS: dict[str, frozenset[str]] = {
-    # Issue-only security incident workflow; never widen this identity to CI or
-    # privileged branch/CodeQL publisher jobs. The exact pinned action is also
-    # independently asserted by verify_ci_contract._verify_security_evidence_workflow.
-    "actions/github-script": frozenset({"security.yml"}),
-}
+ADDITIONAL_ALLOWED_ACTION_WORKFLOWS: dict[str, frozenset[str]] = {}
 AUTOMATIC_REQUIRED_JOBS = (
     "quality",
     "deterministic-evals",
