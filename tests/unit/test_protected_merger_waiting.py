@@ -208,7 +208,7 @@ def test_mergeable_subject_still_requires_exact_authorization_ci_and_app_gate(
     api = ReadOnlyApi(mergeable=True)
     proof = SimpleNamespace(
         eligible=True,
-        protected_changes=({"path": ".github"},),
+        protected_changes=({"path": "scripts"},),
         pr_number=NUMBER,
         head_sha=HEAD,
         base_sha=BASE,

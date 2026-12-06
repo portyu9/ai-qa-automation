@@ -123,7 +123,9 @@ def test_scheduled_controller_merges_only_after_independent_gate_and_owner_ident
     }
     admission = SimpleNamespace(
         eligible=True,
-        protected_changes=({"path": ".github", "base_oid": "a", "subject_oid": "b"},),
+        protected_changes=(
+            {"path": ".github", "base_oid": "d" * 40, "subject_oid": "e" * 40},
+        ),
         pr_number=403,
         head_sha="b" * 40,
         base_sha="a" * 40,
@@ -133,6 +135,7 @@ def test_scheduled_controller_merges_only_after_independent_gate_and_owner_ident
     class ControllerAPI:
         def __init__(self) -> None:
             self.review_state = "COMMENTED"
+            self.subject_wake_blob = "f" * 40
             self.calls: list[str] = []
 
         def list_all(self, path: str, *, max_pages: int = 4) -> list[dict]:
@@ -153,6 +156,20 @@ def test_scheduled_controller_merges_only_after_independent_gate_and_owner_ident
             self.calls.append(path)
             if path.endswith("/pulls/403"):
                 return candidate
+            for oid, blob in (("d" * 40, "f" * 40), ("e" * 40, self.subject_wake_blob)):
+                if path.endswith(f"/git/trees/{oid}?recursive=1"):
+                    return {
+                        "sha": oid,
+                        "truncated": False,
+                        "tree": [
+                            {
+                                "path": merger.OWNER_SCHEDULE_PATH,
+                                "type": "blob",
+                                "mode": "100644",
+                                "sha": blob,
+                            }
+                        ],
+                    }
             if path.endswith("/git/commits/" + "c" * 40):
                 return {
                     "sha": "c" * 40,
@@ -192,6 +209,16 @@ def test_scheduled_controller_merges_only_after_independent_gate_and_owner_ident
     }
     assert gated == [(403, "b" * 40, "a" * 40)] * 2
     assert merged == [("reviewed-merger-test-token", 403)]
+
+    # An otherwise fully qualified schedule change must not reach the bot merger.
+    merged.clear()
+    api.subject_wake_blob = "1" * 40
+    assert merger.reconcile(api, "reviewed-merger-test-token") == {
+        "decision": "no-trusted-protected-maintenance",
+        "disposition": "owner-schedule-merge-required",
+    }
+    assert merged == []
+    api.subject_wake_blob = "f" * 40
 
     # An acknowledged API merge without an exact visible main transition is not PASS.
     merged.clear()
@@ -334,3 +361,41 @@ def test_merger_accepts_owner_comment_trusted_run_as_liveness_only(
         live["event"] = forbidden
         with pytest.raises(ValueError, match="not the exact trusted-main gate"):
             merger.require_verified_merger_wake(API(), "a" * 40)
+
+
+def test_owner_schedule_guard_rejects_incomplete_tree_evidence() -> None:
+    oid = "a" * 40
+    blob = "b" * 40
+    entry = {
+        "path": merger.OWNER_SCHEDULE_PATH,
+        "type": "blob",
+        "mode": "100644",
+        "sha": blob,
+    }
+    valid = {"sha": oid, "truncated": False, "tree": [entry]}
+    api = Mock()
+    api.get.return_value = valid
+    assert merger._owner_schedule_blob(api, oid) == blob
+    api.get.assert_called_once_with(
+        f"/repos/portyu9/ai-qa-automation/git/trees/{oid}?recursive=1"
+    )
+    for invalid in (
+        {**valid, "sha": "c" * 40},
+        {**valid, "truncated": True},
+        {**valid, "tree": []},
+        {**valid, "tree": [entry, entry]},
+        {**valid, "tree": [None]},
+        {**valid, "tree": [{**entry, "mode": "120000"}]},
+        {**valid, "tree": [{**entry, "type": "tree"}]},
+        {**valid, "tree": [{**entry, "sha": "bad"}]},
+    ):
+        api.get.return_value = invalid
+        with pytest.raises(ValueError):
+            merger._owner_schedule_blob(api, oid)
+
+
+def test_owner_schedule_guard_does_not_block_unrelated_protected_changes() -> None:
+    api = Mock()
+    admission = SimpleNamespace(protected_changes=({"path": "scripts"},))
+    assert not merger.requires_owner_schedule_merge(api, admission)
+    api.get.assert_not_called()

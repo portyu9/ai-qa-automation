@@ -238,6 +238,44 @@ def _is_waiting_unapproved_owner_pr(api: GitHubAPI, summary: dict[str, Any], mai
     return True
 
 
+OWNER_SCHEDULE_PATH = "workflows/current-main-ci-wake.yml"
+
+
+def _owner_schedule_blob(api: GitHubAPI, github_tree_oid: str) -> str:
+    """Read the exact wake blob from an already authenticated .github tree."""
+    oid = _require_sha(github_tree_oid, label="owner schedule parent tree")
+    tree = _require_dict(
+        api.get(f"/repos/{EXPECTED_REPOSITORY}/git/trees/{oid}?recursive=1"),
+        label="owner schedule tree",
+    )
+    if tree.get("sha") != oid or tree.get("truncated") is not False:
+        raise ValueError("owner schedule tree identity is incomplete")
+    entries = tree.get("tree")
+    if not isinstance(entries, list) or any(not isinstance(row, dict) for row in entries):
+        raise ValueError("owner schedule tree entries are malformed")
+    matches = [row for row in entries if row.get("path") == OWNER_SCHEDULE_PATH]
+    if len(matches) != 1 or matches[0].get("type") != "blob" or matches[0].get("mode") != "100644":
+        raise ValueError("owner schedule must be exactly one regular workflow blob")
+    return _require_sha(matches[0].get("sha"), label="owner schedule workflow blob")
+
+
+def requires_owner_schedule_merge(api: GitHubAPI, admission: Any) -> bool:
+    """Reserve changes to the owner-bound wake for a normal owner merge.
+
+    Compare immutable prospective-merge and base tree objects, not a PR title,
+    diff excerpt or mutable branch. Other .github changes retain automation.
+    """
+    changes = [row for row in admission.protected_changes if row.get("path") == ".github"]
+    if not changes:
+        return False
+    if len(changes) != 1:
+        raise ValueError("owner schedule has ambiguous protected parent trees")
+    change = changes[0]
+    return _owner_schedule_blob(api, change.get("base_oid")) != _owner_schedule_blob(
+        api, change.get("subject_oid")
+    )
+
+
 def qualify(api: GitHubAPI) -> dict[str, Any] | None:
     main_sha = _require_sha(_current_main(api), label="current main SHA")
     require_execution_context(main_sha)
@@ -250,6 +288,7 @@ def qualify(api: GitHubAPI) -> dict[str, Any] | None:
         raise ValueError("protected merger PR inventory exceeded reviewed bound")
     ready: list[dict[str, Any]] = []
     waiting = False
+    owner_schedule_waiting = False
     for candidate in rows:
         pr = _require_dict(candidate, label="owner PR")
         user = _require_dict(pr.get("user"), label="owner PR author")
@@ -294,9 +333,14 @@ def qualify(api: GitHubAPI) -> dict[str, Any] | None:
         except TrustedStatusError:
             # Pending or failed App gate is never merger authority.
             continue
+        if requires_owner_schedule_merge(api, admission):
+            owner_schedule_waiting = True
+            continue
         ready.append({"admission": admission, "gate": gate})
 
     if not ready:
+        if owner_schedule_waiting:
+            return {"owner_schedule_waiting": True}
         return {"waiting": True} if waiting else None
     if len(ready) != 1:
         raise ValueError("multiple protected merges are simultaneously eligible")
@@ -338,6 +382,11 @@ def reconcile(api: GitHubAPI, token: str) -> dict[str, Any]:
     selected = qualify(api)
     if selected is None:
         return {"decision": "no-trusted-protected-maintenance"}
+    if selected.get("owner_schedule_waiting") is True:
+        return {
+            "decision": "no-trusted-protected-maintenance",
+            "disposition": "owner-schedule-merge-required",
+        }
     if selected.get("waiting") is True:
         return {
             "decision": "no-trusted-protected-maintenance",
@@ -371,6 +420,8 @@ def reconcile(api: GitHubAPI, token: str) -> dict[str, Any]:
         admission.base_sha,
         protected_maintenance=True,
     )
+    if requires_owner_schedule_merge(api, proof):
+        raise ValueError("owner schedule change cannot be merged by the automation token")
     result = merge_once(token, admission)
     merge_sha = result["sha"]
     commit = _require_dict(
