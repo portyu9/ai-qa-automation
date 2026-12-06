@@ -123,9 +123,7 @@ def test_scheduled_controller_merges_only_after_independent_gate_and_owner_ident
     }
     admission = SimpleNamespace(
         eligible=True,
-        protected_changes=(
-            {"path": ".github", "base_oid": "d" * 40, "subject_oid": "e" * 40},
-        ),
+        protected_changes=({"path": ".github", "base_oid": "d" * 40, "subject_oid": "e" * 40},),
         pr_number=403,
         head_sha="b" * 40,
         base_sha="a" * 40,
@@ -376,9 +374,7 @@ def test_owner_schedule_guard_rejects_incomplete_tree_evidence() -> None:
     api = Mock()
     api.get.return_value = valid
     assert merger._owner_schedule_blob(api, oid) == blob
-    api.get.assert_called_once_with(
-        f"/repos/portyu9/ai-qa-automation/git/trees/{oid}?recursive=1"
-    )
+    api.get.assert_called_once_with(f"/repos/portyu9/ai-qa-automation/git/trees/{oid}?recursive=1")
     for invalid in (
         {**valid, "sha": "c" * 40},
         {**valid, "truncated": True},
