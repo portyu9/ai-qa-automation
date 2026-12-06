@@ -58,7 +58,7 @@ EXPECTED_ORDINARY_CI_WORKFLOW_BLOB_SHA = (
 EXPECTED_CODEQL_WORKFLOW_BLOB_SHA = (
     "645a816ac6fa87f25554c6f0c43d74d0595207ff"  # pragma: allowlist secret
 )
-EXPECTED_CURRENT_MAIN_CI_WAKE_WORKFLOW_BLOB_SHA = "82dfd5b8c7a5fc83c3f769e415f1067addeab8c2"  # pragma: allowlist secret — reviewed immutable workflow Git blob
+EXPECTED_CURRENT_MAIN_CI_WAKE_WORKFLOW_BLOB_SHA = "19e5e48cf63d5be826403225c9878b562f5ad48e"  # pragma: allowlist secret — reviewed immutable workflow Git blob
 EXPECTED_POST_MERGE_CI_WORKFLOW_BLOB_SHA = (
     "49ab68971e9cecdfe2cc6d6e646f54a4220f8d7c"  # pragma: allowlist secret
 )
@@ -902,7 +902,7 @@ def _verify_current_main_ci_wake_workflow(text: str) -> dict[str, Any]:
     ):
         raise ValueError("current-main CI wake must not reenter the trusted-gate feedback loop")
     for fragment in (
-        '    - cron: "7,17,27,37,47,57 * * * *"',
+        '    - cron: "8,18,28,38,48,58 * * * *"',
         "      - Ruleset Reconciler — ƳƤ AI QA Automation Framework",
         "  workflow_dispatch:",
         "  workflow_run:",
