@@ -5,7 +5,7 @@ name: Trusted current-main CI wake
 # It does not fabricate status, accept stale CI, or run candidate-controlled code.
 on:
   schedule:
-    - cron: "7,17,27,37,47,57 * * * *"
+    - cron: "8,18,28,38,48,58 * * * *"
   workflow_dispatch:
   # A successful trusted native workflow completion is only a liveness wake.
   workflow_run:
