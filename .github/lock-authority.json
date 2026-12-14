@@ -15,37 +15,37 @@
       "345c2e12"
     ],
     "dev-py311.lock": [
-      "05dafe26",
-      "e99e4013",
-      "a4cfca02",
-      "66512054",
-      "4cbce6fe"
+      "bc2b40aa",
+      "998ea026",
+      "9a157619",
+      "7e0c3e33",
+      "556bf84a"
     ],
     "dev-py314.lock": [
-      "04e3eaef",
-      "0e50d176",
-      "bd1d8c4e",
-      "c1a3f6d4",
-      "60c5782f"
+      "e4714aad",
+      "e67c1673",
+      "a7d2dc27",
+      "0bc88e05",
+      "4ec327be"
     ],
     "runtime-py311.lock": [
-      "b30872e5",
-      "185a058d",
-      "6b51d804",
-      "3dae447f",
-      "96f9a126"
+      "1492fe1b",
+      "3c0cff3e",
+      "a9231e4d",
+      "43670676",
+      "623ef22d"
     ]
   },
   "resolverPolicy": "pypi-https-wheel-only-double-resolve-hash-replay",
   "schemaVersion": 2,
   "sourcePyprojectSha256Parts": [
-    "90fcbbb4",
-    "8fbd88dc",
-    "f88cd0e1",
-    "5c2fabc4",
-    "b4165165",
-    "ddd56d55",
-    "a328b32d",
-    "3d021e48"
+    "968cc435",
+    "619a5801",
+    "e2f1b236",
+    "f4239dd1",
+    "29b42ae5",
+    "594041df",
+    "664c74a2",
+    "380a3bc8"
   ]
 }
