@@ -166,16 +166,42 @@ jobs:
               exit 0
             fi
           done
-          # Do not blindly replay an actual failed recovery on a noisy wake.
-          if jq -e --argjson now "$now" '
-            any(.workflow_runs[];
-              .status == "completed" and .conclusion == "failure" and
-              ((.created_at | fromdateiso8601) >= ($now - 14400))
-            )
-          ' <<< "$recovery" > /dev/null; then
-            echo "::error::Recent exact-main recovery failed; four-hour replay quarantine."
-            exit 1
-          fi
+          # Quarantine only an actually executed reusable validation failure.
+          # A planning-only refusal must not renew its own four-hour lease.
+          for prior_run in $(jq -r --argjson now "$now" '
+            .workflow_runs[] |
+            select(.status == "completed" and
+                   (.conclusion == "failure" or .conclusion == "timed_out" or
+                    .conclusion == "cancelled") and
+                   ((.created_at | fromdateiso8601) >= ($now - 14400))) |
+            .id
+          ' <<< "$recovery"); do
+            failure_jobs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${prior_run}/jobs?per_page=100")"
+            # Unavailable, truncated or malformed jobs are not evidence that
+            # validation never ran. Fail closed before classification.
+            jq -e '
+              (.jobs | type == "array") and
+              (.total_count | type == "number" and . >= 0 and . <= 100) and
+              (.total_count == (.jobs | length)) and
+              all(.jobs[];
+                (.name | type == "string") and
+                .status == "completed" and
+                (.conclusion | type == "string")
+              )
+            ' <<< "$failure_jobs" > /dev/null
+            if jq -e '
+              any(.jobs[];
+                ((.name | startswith("Validate exact accepted-main CI / ")) or
+                 (.name | startswith("Validate exact accepted-main CodeQL / "))) and
+                .status == "completed" and
+                .conclusion != "success" and .conclusion != "neutral" and
+                .conclusion != "skipped"
+              )
+            ' <<< "$failure_jobs" > /dev/null; then
+              echo "::error::Recent executed exact-main validation failed in run $prior_run; four-hour replay quarantine."
+              exit 1
+            fi
+          done
 
           echo "subject_sha=$EXPECTED_SHA" >> "$GITHUB_OUTPUT"
           echo "run_validation=true" >> "$GITHUB_OUTPUT"

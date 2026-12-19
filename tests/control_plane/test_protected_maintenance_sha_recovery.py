@@ -363,6 +363,9 @@ def test_verified_workflow_requires_exact_new_comment_liveness() -> None:
 def test_failed_gate_with_unchanged_current_authorization_stops_replay(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # This fixture simulates a failed workflow_run, not its outer CI trigger.
+    # Keep the real scheduled owner-credential probe enabled in production.
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_run")
     # A reporter's unrelated failure cannot cause successful owner wake ->
     # trusted gate -> owner wake forever for the exact same authorized SHA.
     candidate = {
