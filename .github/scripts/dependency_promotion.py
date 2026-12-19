@@ -2500,16 +2500,22 @@ def _native_rebase_cooldown(
 
 
 def _native_rebase_preflight(
-    api: GitHubApi, pr: dict[str, Any], config: dict[str, Any], *, now: datetime
+    api: GitHubApi,
+    pr: dict[str, Any],
+    config: dict[str, Any],
+    *,
+    now: datetime,
+    monitored_job: bool = False,
 ) -> dict[str, Any] | None:
     """Admit only one unmodified signed bot commit on an ancestor of current main."""
     branch = (pr.get("head") or {}).get("ref")
     if not isinstance(branch, str) or DEPENDABOT_ACTION_REF_RE.fullmatch(branch) is None:
         return None
     head_sha, base_sha, number = validate_pr_identity(api, pr, config, require_current_base=False)
-    last_update = _canonical_utc(pr.get("updated_at"), label="Dependabot last update")
-    if (now - last_update).total_seconds() < NATIVE_REBASE_SETTLE_SECONDS:
-        return None
+    if not monitored_job:
+        last_update = _canonical_utc(pr.get("updated_at"), label="Dependabot last update")
+        if (now - last_update).total_seconds() < NATIVE_REBASE_SETTLE_SECONDS:
+            return None
     validate_commits(api, number, config)
     commit = api.get(f"/commits/{head_sha}")
     if not isinstance(commit, dict) or commit.get("sha") != head_sha:
@@ -2566,12 +2572,13 @@ def _native_rebase_preflight(
     reviews = api.list_all(f"/pulls/{number}/reviews", max_pages=2)
     if any(r.get("state") == "CHANGES_REQUESTED" for r in reviews):
         raise PolicyBlock("native rebase is blocked by an outstanding review veto")
-    _native_rebase_cooldown(
-        api.list_all(f"/issues/{number}/comments", max_pages=2),
-        number=number,
-        head_sha=head_sha,
-        now=now,
-    )
+    if not monitored_job:
+        _native_rebase_cooldown(
+            api.list_all(f"/issues/{number}/comments", max_pages=2),
+            number=number,
+            head_sha=head_sha,
+            now=now,
+        )
     node_id = pr.get("node_id")
     if not isinstance(node_id, str) or not node_id.startswith("PR_"):
         raise PolicyBlock("native rebase PR lacks canonical node ID")
@@ -2643,8 +2650,266 @@ def _native_graphql_rebase(token: str, candidate: dict[str, Any]) -> None:
         raise GovernanceError("native GraphQL rebase returned mismatched PR identity")
 
 
+NATIVE_ACTIONS_JOB_MARKER = "<!-- aiqa-native-actions-job:v1"
+NATIVE_ACTIONS_JOB_LEASE_SECONDS = 30 * 60
+NATIVE_ACTIONS_JOB_RECEIPT_NOTE = (
+    "Native update transport only; this job grants no approval, trusted status or merge authority."
+)
+
+
+def _native_actions_job_request(
+    token: str,
+    repository: str,
+    *,
+    payload: dict[str, Any] | None = None,
+    job_id: int | None = None,
+) -> dict[str, Any]:
+    """Call only GitHub's fixed native-update endpoints; never blindly retry writes."""
+    if not token or repository != EXPECTED_REPOSITORY:
+        raise GovernanceError("native update requires the governed repository and scoped App")
+    if (payload is None) == (job_id is None):
+        raise GovernanceError("native update requires exactly one submit or monitor operation")
+    if job_id is not None and (type(job_id) is not int or job_id < 1):
+        raise GovernanceError("native update job ID is invalid")
+    suffix = "" if job_id is None else f"/{job_id}"
+    method = "POST" if payload is not None else "GET"
+    data = None if payload is None else json.dumps(payload, sort_keys=True).encode("utf-8")
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{repository}/dependabot/updates{suffix}",
+        data=data,
+        method=method,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2026-03-10",
+            "User-Agent": "aiqa-monitored-native-actions-update",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read(65537)
+    except urllib.error.HTTPError as exc:
+        raise GovernanceError(f"native update {method} HTTP {exc.code}; no blind replay") from exc
+    except urllib.error.URLError as exc:
+        raise GovernanceError(
+            f"native update {method} transport unavailable; no blind replay"
+        ) from exc
+    if len(raw) > 65536:
+        raise GovernanceError("native update response exceeds its bound")
+    try:
+        result = json.loads(raw)
+    except ValueError as exc:
+        raise GovernanceError("native update response is not valid JSON") from exc
+    if not isinstance(result, dict):
+        raise GovernanceError("native update response is not an object")
+    return result
+
+
+def _native_actions_job_payload(
+    api: GitHubApi, candidate: dict[str, Any], config: dict[str, Any]
+) -> dict[str, str]:
+    """Read one root Actions entry from accepted main, not a source PR manifest."""
+    text = _contents_bytes(api, ".github/dependabot.yml", candidate["base"]).decode("utf-8")
+    if len(text) > 16384:
+        raise PolicyBlock("native Actions configuration exceeds its bound")
+    entries = re.split(r"(?m)^  - package-ecosystem:", text)[1:]
+    actions = [
+        entry for entry in entries if re.match(r"""[ \t]*["']?github-actions["']?[ \t]*\n""", entry)
+    ]
+    if len(actions) != 1:
+        raise PolicyBlock("native update requires one accepted Actions configuration entry")
+    entry = actions[0]
+    directories = re.findall(r"""(?m)^    directory: ["'](/[^"'\r\n]*)["'][ \t]*$""", entry)
+    branches = re.findall(r"""(?m)^    target-branch: ["']([^"'\r\n]+)["'][ \t]*$""", entry)
+    if (
+        directories != ["/"]
+        or len(re.findall(r"(?m)^    directory:", entry)) != 1
+        or re.search(r"(?m)^    (directories|multi-ecosystem-group):", entry)
+        or len(branches) > 1
+        or (branches and branches != [config["baseBranch"]])
+        or len(re.findall(r"(?m)^    target-branch:", entry)) != len(branches)
+    ):
+        raise PolicyBlock("native update configuration is not one root Actions entry")
+    return {
+        "package_ecosystem": "github-actions",
+        "directory": directories[0],
+        "target_branch": config["baseBranch"],
+    }
+
+
+def _native_actions_job(
+    api: GitHubApi,
+    author_api: GitHubApi,
+    candidate: dict[str, Any],
+    config: dict[str, Any],
+    *,
+    observed_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Persist intent/job identity and observe actual progress without source mutation."""
+    number, head = candidate["number"], candidate["head"]
+    marker = f"{NATIVE_ACTIONS_JOB_MARKER} pr={number} head={head} -->"
+    payload = _native_actions_job_payload(api, candidate, config)
+
+    def clock() -> datetime:
+        now = observed_at if observed_at is not None else datetime.now(UTC)
+        if now.tzinfo is None:
+            raise GovernanceError("native update observation clock is not timezone-aware")
+        return now
+
+    def current_subject() -> None:
+        fresh = _native_rebase_preflight(
+            api, api.get(f"/pulls/{number}"), config, now=clock(), monitored_job=True
+        )
+        if fresh != candidate:
+            raise PolicyBlock("native update signed source or accepted-main proof changed")
+
+    def authentic(item: dict[str, Any]) -> bool:
+        actor = item.get("user") or {}
+        return (
+            actor.get("login") == PROMOTION_AUTHOR_LOGIN
+            and actor.get("id") == PROMOTION_AUTHOR_USER_ID
+            and actor.get("type") == "Bot"
+        )
+
+    def body(record: dict[str, Any]) -> str:
+        return (
+            marker
+            + "\n"
+            + json.dumps(record, sort_keys=True)
+            + "\n"
+            + NATIVE_ACTIONS_JOB_RECEIPT_NOTE
+        )
+
+    current_subject()
+    comments = author_api.list_all(f"/issues/{number}/comments", max_pages=2)
+    matches = [
+        item
+        for item in comments
+        if authentic(item) and str(item.get("body") or "").startswith(marker + "\n")
+    ]
+    if len(matches) > 1:
+        raise GovernanceError("duplicate authenticated native Actions job receipts")
+    if matches:
+        receipt = matches[0]
+        try:
+            record = json.loads(receipt["body"].splitlines()[1])
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise GovernanceError("native Actions job receipt is malformed") from exc
+        if (
+            not isinstance(record, dict)
+            or set(record)
+            != {"schemaVersion", "head", "acceptedMain", "blobs", "request", "state", "jobId"}
+            or record.get("schemaVersion") != 1
+            or record.get("head") != head
+            or record.get("blobs") != candidate["blobs"]
+            or record.get("request") != payload
+            or record.get("state") not in {"intent", "submitted"}
+            or receipt["body"] != body(record)
+        ):
+            raise GovernanceError("native Actions job receipt subject is invalid")
+        require_sha(record.get("acceptedMain"), "native job accepted-main receipt")
+    else:
+        record = {
+            "schemaVersion": 1,
+            "head": head,
+            "acceptedMain": candidate["base"],
+            "blobs": candidate["blobs"],
+            "request": payload,
+            "state": "intent",
+            "jobId": None,
+        }
+        current_subject()
+        receipt = author_api.post(f"/issues/{number}/comments", {"body": body(record)})
+    if (
+        not isinstance(receipt, dict)
+        or type(receipt.get("id")) is not int
+        or receipt["id"] < 1
+        or not authentic(receipt)
+        or receipt.get("body") != body(record)
+    ):
+        raise GovernanceError("native Actions intent was not recorded by the configured App")
+    issued = _canonical_utc(receipt.get("created_at"), label="native Actions job intent")
+    age = (clock() - issued).total_seconds()
+    if age < 0:
+        raise GovernanceError("native Actions job receipt is future-dated")
+
+    def validate_job(job: dict[str, Any]) -> dict[str, Any]:
+        if (
+            type(job.get("job_id")) is not int
+            or job["job_id"] < 1
+            or type(job.get("update_config_id")) is not int
+            or job["update_config_id"] < 1
+            or job.get("package_ecosystem") != payload["package_ecosystem"]
+            or job.get("directories") != [payload["directory"]]
+            or job.get("target_branch") != payload["target_branch"]
+            or job.get("multi_ecosystem_group") is not None
+            or job.get("status")
+            not in {"queued", "running", "in_progress", "completed", "failed", "cancelled"}
+            or not isinstance(job.get("errors"), list)
+            or not isinstance(job.get("pull_requests"), list)
+            or any(type(value) is not int or value < 1 for value in job["pull_requests"])
+        ):
+            raise GovernanceError("native Actions job response identity or scope is invalid")
+        return job
+
+    if record["state"] == "intent":
+        if record["jobId"] is not None:
+            raise GovernanceError("native Actions intent has an unexpected job identity")
+        # GitHub coalesces unfinished jobs and jobs started in the last minute.
+        # Half that window leaves network headroom; never blindly resubmit later.
+        if age >= 30:
+            raise GovernanceError(
+                "native Actions publication is uncertain outside coalescing window"
+            )
+        current_subject()
+        job = validate_job(
+            _native_actions_job_request(author_api.token, config["repository"], payload=payload)
+        )
+        record = {**record, "state": "submitted", "jobId": job["job_id"]}
+        stored = author_api.request(
+            "PATCH", f"/issues/comments/{receipt['id']}", {"body": body(record)}
+        )
+        if (
+            not isinstance(stored, dict)
+            or stored.get("id") != receipt["id"]
+            or not authentic(stored)
+            or stored.get("body") != body(record)
+        ):
+            raise GovernanceError("native Actions job ID was not durably recorded")
+    else:
+        job_id = record["jobId"]
+        if type(job_id) is not int or job_id < 1:
+            raise GovernanceError("native Actions receipt job ID is invalid")
+        job = validate_job(
+            _native_actions_job_request(author_api.token, config["repository"], job_id=job_id)
+        )
+        if job["job_id"] != job_id:
+            raise GovernanceError("native Actions monitoring returned another job")
+    if job["errors"] or job["status"] in {"failed", "cancelled"}:
+        raise GovernanceError(
+            "native Actions update job failed; no replacement or merge authorized"
+        )
+    live = api.get(f"/pulls/{number}")
+    moved = live.get("state") == "closed" or (live.get("head") or {}).get("sha") != head
+    if not moved and (clock() - issued).total_seconds() >= NATIVE_ACTIONS_JOB_LEASE_SECONDS:
+        raise GovernanceError(
+            "native Actions job produced no new source within its observation lease"
+        )
+    return {
+        "decision": "native-actions-source-advanced" if moved else "native-actions-job-observed",
+        "pr": number,
+        "sourceHead": head,
+        "acceptedMain": candidate["base"],
+        "jobId": job["job_id"],
+        "jobStatus": job["status"],
+        "pullRequests": job["pull_requests"],
+        "next": "independent exact-head provenance, CI, CodeQL, App gate and owner review",
+    }
+
+
 def _reconcile_stale_signed_actions(api: GitHubApi, config: dict[str, Any]) -> int:
-    """One bounded signed-actions rebase per run; never publish a merge approval."""
+    """Monitor one native Actions job; acknowledgement alone is not source progress."""
     now = datetime.now(UTC)
     candidates = api.list_all("/pulls?state=open&sort=created&direction=asc", max_pages=4)
     for summary in candidates:
@@ -2653,80 +2918,26 @@ def _reconcile_stale_signed_actions(api: GitHubApi, config: dict[str, Any]) -> i
             continue
         number = summary.get("number")
         if type(number) is not int or number < 1:
-            raise PolicyBlock("native rebase inventory has malformed Dependabot PR number")
+            raise PolicyBlock("native update inventory has malformed Dependabot PR number")
         try:
             live = api.get(f"/pulls/{number}")
-            proposed = _native_rebase_preflight(api, live, config, now=now)
+            proposed = _native_rebase_preflight(api, live, config, now=now, monitored_job=True)
             if proposed is None:
                 continue
-            # Ordinary reconciliation needs no extra credentials. Consume the
-            # existing independent App token only for a qualified stale action.
             token = os.environ.get(PROMOTION_AUTHOR_TOKEN_ENV, "")
             if not token:
                 raise GovernanceError(
-                    "native signed rebase requires existing independent App token"
+                    "native Actions update needs the existing independent App token"
                 )
             _promotion_author_identity()
             author_api = GitHubApi(token, config["repository"])
-            require_current_control_revision(api, config)
-            fresh = api.get(f"/pulls/{number}")
-            if (
-                (fresh.get("head") or {}).get("sha") != proposed["head"]
-                or (fresh.get("head") or {}).get("ref") != proposed["branch"]
-                or (fresh.get("base") or {}).get("sha")
-                not in {proposed["original_parent"], proposed["base"]}
-                or fresh.get("state") != "open"
-                or fresh.get("draft") is not False
-            ):
-                raise PolicyBlock("native rebase PR changed before audit admission")
-            marker = _native_rebase_marker(number, proposed["head"])
-            audit = author_api.post(
-                f"/issues/{number}/comments",
-                {
-                    "body": marker + "\nAccepted-main controller requested GitHub-native "
-                    "signed Actions REBASE; no bot command or merge approval."
-                },
-            )
-            if type((audit or {}).get("id")) is not int:
-                raise GovernanceError("native rebase audit comment was not recorded")
-            actor = audit.get("user") or {}
-            if (
-                actor.get("login") != PROMOTION_AUTHOR_LOGIN
-                or actor.get("id") != PROMOTION_AUTHOR_USER_ID
-                or not isinstance(audit.get("body"), str)
-                or not audit["body"].startswith(marker)
-            ):
-                raise GovernanceError("native rebase audit actor or marker identity drifted")
-            require_current_control_revision(api, config)
-            still = api.get(f"/pulls/{number}")
-            if (
-                (still.get("head") or {}).get("sha") != proposed["head"]
-                or (still.get("base") or {}).get("sha")
-                not in {proposed["original_parent"], proposed["base"]}
-                or still.get("state") != "open"
-            ):
-                raise PolicyBlock(
-                    "native rebase subject changed after audit; leave branch untouched"
-                )
-            _native_graphql_rebase(token, proposed)
-            print(
-                json.dumps(
-                    {
-                        "decision": "native-rebase-requested",
-                        "pr": number,
-                        "originalHead": proposed["head"],
-                        "acceptedMain": proposed["base"],
-                        "expectedChangedBlobs": proposed["blobs"],
-                        "next": "independent exact-head qualification and native owner veto",
-                    },
-                    sort_keys=True,
-                )
-            )
+            outcome = _native_actions_job(api, author_api, proposed, config)
+            print(json.dumps(outcome, sort_keys=True))
             return 1
         except PolicyBlock as exc:
             print(
                 json.dumps(
-                    {"pr": number, "decision": "native-rebase-blocked", "reason": str(exc)},
+                    {"pr": number, "decision": "native-actions-update-blocked", "reason": str(exc)},
                     sort_keys=True,
                 )
             )
@@ -3025,25 +3236,28 @@ def _selftest_native_stale_rebase() -> None:
         mock.patch(__name__ + ".require_current_control_revision", return_value=main_sha),
     ):
         accepted = _native_rebase_preflight(api, pr, config, now=now)
-        if accepted is None or accepted["blobs"] != {path: head}:
+        monitored = _native_rebase_preflight(api, pr, config, now=now, monitored_job=True)
+        if accepted is None or accepted["blobs"] != {path: head} or monitored != accepted:
             raise GovernanceError("signed native rebase safe-path was not admitted")
         api.main_blob = "e" * 40
-        try:
-            _native_rebase_preflight(api, pr, config, now=now)
-        except PolicyBlock as exc:
-            if "overlaps" not in str(exc):
-                raise GovernanceError("changed main blob rejected for wrong reason") from exc
-        else:
-            raise GovernanceError("native rebase accepted overlapping workflow changes")
+        for monitored_job in (False, True):
+            try:
+                _native_rebase_preflight(api, pr, config, now=now, monitored_job=monitored_job)
+            except PolicyBlock as exc:
+                if "overlaps" not in str(exc):
+                    raise GovernanceError("changed main blob rejected for wrong reason") from exc
+            else:
+                raise GovernanceError("native rebase accepted overlapping workflow changes")
         api.main_blob = ancestor
         api.reviews = [{"state": "CHANGES_REQUESTED"}]
-        try:
-            _native_rebase_preflight(api, pr, config, now=now)
-        except PolicyBlock as exc:
-            if "veto" not in str(exc):
-                raise GovernanceError("owner veto rejected for wrong reason") from exc
-        else:
-            raise GovernanceError("native rebase ignored an owner veto")
+        for monitored_job in (False, True):
+            try:
+                _native_rebase_preflight(api, pr, config, now=now, monitored_job=monitored_job)
+            except PolicyBlock as exc:
+                if "veto" not in str(exc):
+                    raise GovernanceError("owner veto rejected for wrong reason") from exc
+            else:
+                raise GovernanceError("native rebase ignored an owner veto")
 
     class Response:
         def __init__(self, body: dict[str, Any]) -> None:

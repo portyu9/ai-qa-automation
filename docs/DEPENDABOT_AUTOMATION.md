@@ -43,3 +43,30 @@ Tests, deterministic evaluations, supply-chain assertions, security scans, brows
 `codeql.yml` runs Python CodeQL with `security-extended` queries on pull requests, `main`, a weekly schedule, and manual dispatch. External-fork pull requests do not receive write-capable code-scanning execution.
 
 The read-only dependency post-merge barrier **first** checks for the independently re-fetched, canonical `Dependency Post-Merge Gate` success evidence emitted by the exact first-attempt trusted merge workflow after full same-run CI and CodeQL. A complete, correctly bound terminal proof does not require enumerating historical no-op bridge wakes; this prevents long-lived `main` revisions from becoming inoperable after hundreds of unrelated workflow completions. When no valid successful terminal proof exists, the barrier discovers historical workflow evidence through the specific, immutable `Post-Merge CI` workflow ID with an exact `head_sha` filter, not the repository-wide workflow-run collection. This prevents the unrelated security, Dependabot, and trusted-gate wake traffic on a long-lived `main` SHA from exhausting a bounded query before the relevant bridge runs are even considered. The finite pagination budget still fails closed on a genuinely saturated post-merge workflow; every candidate is subsequently fetched again and checked for exact event, repository, branch, identity, gate, and revision provenance. A successful no-op or skipped bridge remains non-authoritative.
+
+## Monitored native Actions freshness recovery
+
+A stale signed Actions proposal is never fixed by treating a successful request
+as a fresh source. The accepted-main controller retains the existing complete
+single-commit signature, original-parent ancestry, immutable pin-only diff,
+unchanged accepted workflow blobs, repository identity, and reviewer-veto
+preflight. Only then may the configured independent publication App start or
+monitor GitHub's native Dependabot version-update job for the root Actions entry
+read from accepted `.github/dependabot.yml`.
+
+One App-authored receipt binds the source head, expected changed blobs, accepted
+main, request scope, intent, and returned native job ID. Later reconciliation
+reads that same job rather than issuing daily GraphQL acknowledgements. Native
+job failure or a source that does not advance within the observation lease is an
+operational failure, not green indefinite waiting. Interrupted intent publication
+may recover only inside the API's coalescing window; an uncertain old write is
+not blindly replayed. Accepted-main movement does not reset the same-source
+receipt. A signature failure, overlap, reviewer veto, malformed scope, forged
+receipt, wrong job identity, or live subject race grants no submission authority.
+
+A returned job, even one marked completed, is not a merge approval. The new
+Dependabot source must independently pass current-base provenance, exact
+candidate CI and CodeQL, the dedicated App's Trusted PR Gate, the reviewed owner
+authorization policy, and exact prospective-merge revalidation. This transport
+never edits the bot branch, emits a terminal trusted status, changes repository
+rules, or skips post-merge validation.
