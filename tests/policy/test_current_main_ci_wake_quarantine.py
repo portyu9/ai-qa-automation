@@ -168,9 +168,7 @@ def test_actual_validation_failure_is_not_overwritten(
 
 
 @pytest.mark.parametrize("conclusion", ["success", "neutral", "skipped"])
-def test_nonfailure_validation_does_not_create_quarantine(
-    tmp_path: Path, conclusion: str
-) -> None:
+def test_nonfailure_validation_does_not_create_quarantine(tmp_path: Path, conclusion: str) -> None:
     result, output = execute(
         tmp_path, [run_record(11, 60)], {11: jobs((CI_PREFIX + "quality", conclusion))}
     )
@@ -183,7 +181,10 @@ def test_nonfailure_validation_does_not_create_quarantine(
     [
         {"total_count": 1, "jobs": []},
         {"total_count": 101, "jobs": []},
-        {"total_count": 1, "jobs": [{"name": None, "status": "completed", "conclusion": "failure"}]},
+        {
+            "total_count": 1,
+            "jobs": [{"name": None, "status": "completed", "conclusion": "failure"}],
+        },
         {"total_count": 1, "jobs": [{"name": CI_PREFIX + "quality", "status": "completed"}]},
     ],
 )
