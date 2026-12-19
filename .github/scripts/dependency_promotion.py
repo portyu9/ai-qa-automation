@@ -2692,12 +2692,14 @@ def _native_actions_job_request(
     except urllib.error.HTTPError as exc:
         raise GovernanceError(f"native update {method} HTTP {exc.code}; no blind replay") from exc
     except urllib.error.URLError as exc:
-        raise GovernanceError(f"native update {method} transport unavailable; no blind replay") from exc
+        raise GovernanceError(
+            f"native update {method} transport unavailable; no blind replay"
+        ) from exc
     if len(raw) > 65536:
         raise GovernanceError("native update response exceeds its bound")
     try:
         result = json.loads(raw)
-    except (ValueError, UnicodeDecodeError) as exc:
+    except ValueError as exc:
         raise GovernanceError("native update response is not valid JSON") from exc
     if not isinstance(result, dict):
         raise GovernanceError("native update response is not an object")
@@ -2713,9 +2715,7 @@ def _native_actions_job_payload(
         raise PolicyBlock("native Actions configuration exceeds its bound")
     entries = re.split(r"(?m)^  - package-ecosystem:", text)[1:]
     actions = [
-        entry
-        for entry in entries
-        if re.match(r"""[ \t]*["']?github-actions["']?[ \t]*\n""", entry)
+        entry for entry in entries if re.match(r"""[ \t]*["']?github-actions["']?[ \t]*\n""", entry)
     ]
     if len(actions) != 1:
         raise PolicyBlock("native update requires one accepted Actions configuration entry")
@@ -2859,7 +2859,9 @@ def _native_actions_job(
         # GitHub coalesces unfinished jobs and jobs started in the last minute.
         # Half that window leaves network headroom; never blindly resubmit later.
         if age >= 30:
-            raise GovernanceError("native Actions publication is uncertain outside coalescing window")
+            raise GovernanceError(
+                "native Actions publication is uncertain outside coalescing window"
+            )
         current_subject()
         job = validate_job(
             _native_actions_job_request(author_api.token, config["repository"], payload=payload)
@@ -2885,11 +2887,15 @@ def _native_actions_job(
         if job["job_id"] != job_id:
             raise GovernanceError("native Actions monitoring returned another job")
     if job["errors"] or job["status"] in {"failed", "cancelled"}:
-        raise GovernanceError("native Actions update job failed; no replacement or merge authorized")
+        raise GovernanceError(
+            "native Actions update job failed; no replacement or merge authorized"
+        )
     live = api.get(f"/pulls/{number}")
     moved = live.get("state") == "closed" or (live.get("head") or {}).get("sha") != head
     if not moved and (clock() - issued).total_seconds() >= NATIVE_ACTIONS_JOB_LEASE_SECONDS:
-        raise GovernanceError("native Actions job produced no new source within its observation lease")
+        raise GovernanceError(
+            "native Actions job produced no new source within its observation lease"
+        )
     return {
         "decision": "native-actions-source-advanced" if moved else "native-actions-job-observed",
         "pr": number,
@@ -2920,7 +2926,9 @@ def _reconcile_stale_signed_actions(api: GitHubApi, config: dict[str, Any]) -> i
                 continue
             token = os.environ.get(PROMOTION_AUTHOR_TOKEN_ENV, "")
             if not token:
-                raise GovernanceError("native Actions update needs the existing independent App token")
+                raise GovernanceError(
+                    "native Actions update needs the existing independent App token"
+                )
             _promotion_author_identity()
             author_api = GitHubApi(token, config["repository"])
             outcome = _native_actions_job(api, author_api, proposed, config)

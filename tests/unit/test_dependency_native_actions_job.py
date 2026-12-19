@@ -140,7 +140,9 @@ def run(setup: tuple, *, now: datetime = NOW, candidate: dict | None = None) -> 
     )
 
 
-def test_job_identity_is_durable_and_reconciliations_monitor_without_resubmission(setup: tuple) -> None:
+def test_job_identity_is_durable_and_reconciliations_monitor_without_resubmission(
+    setup: tuple,
+) -> None:
     api, author, proof, transport = setup
     first = run(setup)
     assert first["decision"] == "native-actions-job-observed"
@@ -338,9 +340,9 @@ def test_payload_is_derived_from_accepted_root_actions_entry(
         DOCUMENT + b'  - package-ecosystem: "github-actions"\n    directory: "/"\n',
         DOCUMENT + b'    target-branch: "feature"\n',
         DOCUMENT + b'    directories: ["/"]\n',
-        DOCUMENT + b'    multi-ecosystem-group: shared\n',
-        DOCUMENT + b'    target-branch: main\n',
-        DOCUMENT + b'    directory: /other\n',
+        DOCUMENT + b"    multi-ecosystem-group: shared\n",
+        DOCUMENT + b"    target-branch: main\n",
+        DOCUMENT + b"    directory: /other\n",
     ],
 )
 def test_ambiguous_or_wrong_update_config_is_not_submitted(
