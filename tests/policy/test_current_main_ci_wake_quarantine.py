@@ -27,12 +27,17 @@ def stamp(seconds_ago: int) -> str:
 
 def run_record(run_id: int, age: int, conclusion: str = "failure") -> dict:
     return {
-        "id": run_id, "name": "Trusted current-main CI wake",
+        "id": run_id,
+        "name": "Trusted current-main CI wake",
         "path": ".github/workflows/current-main-ci-wake.yml",
-        "head_sha": SHA, "head_branch": "main",
-        "repository": {"full_name": REPO}, "run_attempt": 1,
-        "status": "completed", "conclusion": conclusion,
-        "event": "schedule", "created_at": stamp(age),
+        "head_sha": SHA,
+        "head_branch": "main",
+        "repository": {"full_name": REPO},
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": conclusion,
+        "event": "schedule",
+        "created_at": stamp(age),
     }
 
 
@@ -76,16 +81,20 @@ def execute(
     responses = {
         f"repos/{REPO}/branches/main": SHA,
         f"repos/{REPO}/actions/workflows/ci.yml/runs?head_sha={SHA}&per_page=100": {
-            "total_count": len(native or []), "workflow_runs": native or [],
+            "total_count": len(native or []),
+            "workflow_runs": native or [],
         },
         f"repos/{REPO}/actions/workflows/current-main-ci-wake.yml/runs?head_sha={SHA}&per_page=100": {
-            "total_count": len(recovery), "workflow_runs": recovery,
+            "total_count": len(recovery),
+            "workflow_runs": recovery,
         },
     }
-    responses.update({
-        f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100": inventory
-        for run_id, inventory in inventories.items()
-    })
+    responses.update(
+        {
+            f"repos/{REPO}/actions/runs/{run_id}/jobs?per_page=100": inventory
+            for run_id, inventory in inventories.items()
+        }
+    )
     config.write_text(json.dumps(responses), encoding="utf-8")
     binary = tmp_path / "bin"
     binary.mkdir()
@@ -105,16 +114,26 @@ def execute(
     clock.write_text("#!/bin/sh\nprintf '%s\\n' '" + str(NOW) + "'\n", encoding="utf-8")
     clock.chmod(0o755)
     environment = {
-        **os.environ, "PATH": str(binary) + os.pathsep + os.environ.get("PATH", ""),
-        "FAKE_GH_RESPONSES": str(config), "GITHUB_EVENT_NAME": "schedule",
-        "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": REPO,
+        **os.environ,
+        "PATH": str(binary) + os.pathsep + os.environ.get("PATH", ""),
+        "FAKE_GH_RESPONSES": str(config),
+        "GITHUB_EVENT_NAME": "schedule",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REPOSITORY": REPO,
         "GITHUB_WORKFLOW_REF": REPO + "/.github/workflows/current-main-ci-wake.yml@refs/heads/main",
-        "GITHUB_OUTPUT": str(output), "EXPECTED_SHA": SHA,
-        "GH_TOKEN": "fixture-no-network", "WAKE_RUN_ID": "",
+        "GITHUB_OUTPUT": str(output),
+        "EXPECTED_SHA": SHA,
+        "GH_TOKEN": "fixture-no-network",
+        "WAKE_RUN_ID": "",
     }
     result = subprocess.run(
-        ["bash", "-euo", "pipefail"], input=planner_source(), env=environment,
-        text=True, capture_output=True, timeout=20, check=False,
+        ["bash", "-euo", "pipefail"],
+        input=planner_source(),
+        env=environment,
+        text=True,
+        capture_output=True,
+        timeout=20,
+        check=False,
     )
     return result, output.read_text(encoding="utf-8")
 
@@ -139,7 +158,8 @@ def test_actual_validation_failure_is_not_overwritten(
     tmp_path: Path, prefix: str, conclusion: str
 ) -> None:
     result, output = execute(
-        tmp_path, [run_record(11, 60), run_record(12, 14399)],
+        tmp_path,
+        [run_record(11, 60), run_record(12, 14399)],
         {11: planning_failure(), 12: jobs((prefix + "real validation", conclusion))},
     )
     assert result.returncode != 0
@@ -158,12 +178,15 @@ def test_nonfailure_validation_does_not_create_quarantine(
     assert "run_validation=true" in output
 
 
-@pytest.mark.parametrize("inventory", [
-    {"total_count": 1, "jobs": []},
-    {"total_count": 101, "jobs": []},
-    {"total_count": 1, "jobs": [{"name": None, "status": "completed", "conclusion": "failure"}]},
-    {"total_count": 1, "jobs": [{"name": CI_PREFIX + "quality", "status": "completed"}]},
-])
+@pytest.mark.parametrize(
+    "inventory",
+    [
+        {"total_count": 1, "jobs": []},
+        {"total_count": 101, "jobs": []},
+        {"total_count": 1, "jobs": [{"name": None, "status": "completed", "conclusion": "failure"}]},
+        {"total_count": 1, "jobs": [{"name": CI_PREFIX + "quality", "status": "completed"}]},
+    ],
+)
 def test_incomplete_or_malformed_job_evidence_fails_closed(tmp_path: Path, inventory: dict) -> None:
     result, output = execute(tmp_path, [run_record(11, 60)], {11: inventory})
     assert result.returncode != 0
@@ -172,7 +195,8 @@ def test_incomplete_or_malformed_job_evidence_fails_closed(tmp_path: Path, inven
 
 def test_successful_noop_does_not_hide_real_failed_validation(tmp_path: Path) -> None:
     result, output = execute(
-        tmp_path, [run_record(11, 60, "success"), run_record(12, 300)],
+        tmp_path,
+        [run_record(11, 60, "success"), run_record(12, 300)],
         {11: planning_failure(), 12: jobs((CI_PREFIX + "quality", "failure"))},
     )
     assert result.returncode != 0 and "run_validation=true" not in output
@@ -180,7 +204,8 @@ def test_successful_noop_does_not_hide_real_failed_validation(tmp_path: Path) ->
 
 def test_fresh_exact_full_validation_gate_suppresses_duplicate_work(tmp_path: Path) -> None:
     result, output = execute(
-        tmp_path, [run_record(11, 60, "success")],
+        tmp_path,
+        [run_record(11, 60, "success")],
         {11: jobs(("Exact Current-Main Recovery Gate", "success"))},
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -189,7 +214,10 @@ def test_fresh_exact_full_validation_gate_suppresses_duplicate_work(tmp_path: Pa
 
 def test_native_ci_failure_keeps_its_existing_quarantine(tmp_path: Path) -> None:
     record = {
-        **run_record(11, 60), "name": "ci", "path": ".github/workflows/ci.yml", "event": "push",
+        **run_record(11, 60),
+        "name": "ci",
+        "path": ".github/workflows/ci.yml",
+        "event": "push",
     }
     result, output = execute(tmp_path, [], {}, native=[record])
     assert result.returncode != 0
