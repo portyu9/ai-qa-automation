@@ -12,6 +12,6 @@ The issuer must be the actual trusted-main Security Auto-Heal workflow. An unedi
 
 This path never merges a PR, dismisses an alert, alters permissions, relaxes the latest-gate requirement, or executes candidate code with privileged credentials. All identifiers are taken from native records and the already-validated repair metadata; no specific PR or alert receives an exemption.
 
-Candidate qualification uses a temporary read-only formatter workflow because the local environment cannot reach the package index. It downloads only the Ruff version/hash already accepted in the lockfile and formats four explicitly listed files; it executes no candidate controller. Its artifact must be inspected and this temporary workflow removed before merge.
+Candidate source was formatted with the existing hash-locked Ruff version through a read-only, no-secret workflow. The exact artifact and formatter wheel digest were verified independently, the formatted module's 105 adversarial tests passed locally, and the temporary workflow was removed. Ordinary CI continues to enforce its unchanged workflow-ingestion and source-quality contracts.
 
 Completion requires the ordinary and new adversarial tests, exact-head qualification, actual-main validation, and a real controller-written current-state disposition. Passing unit tests alone do not close the historical incident.

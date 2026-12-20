@@ -1804,7 +1804,9 @@ def test_binding_history_keeps_original_subject_and_trusted_gate_verification(
     monkeypatch.setattr(autoheal, "binding_only_failure", lambda *_args: binding)
     monkeypatch.setattr(autoheal, "load_config", lambda: config)
 
-    def verify(_api: Any, proposal: dict[str, Any], main: str, policy: Any, *, merge_sha: str) -> tuple[int, dict[str, Any], dict[str, Any]]:
+    def verify(
+        _api: Any, proposal: dict[str, Any], main: str, policy: Any, *, merge_sha: str
+    ) -> tuple[int, dict[str, Any], dict[str, Any]]:
         assert proposal is pr and main == CURRENT_MAIN and policy is config and merge_sha == MERGE
         calls.append("subject")
         return 987, metadata, {}
@@ -1841,8 +1843,9 @@ def test_unavailable_historical_evidence_does_not_waive_the_legacy_failure(
         raise autoheal.HistoricalEvidenceError("incomplete current evidence")
 
     monkeypatch.setattr(autoheal, "binding_only_failure", unavailable)
-    assert autoheal._reconcile_historical_binding_failure(
-        api, {"number": 987}, CURRENT_MAIN, MERGE
-    ) is False
+    assert (
+        autoheal._reconcile_historical_binding_failure(api, {"number": 987}, CURRENT_MAIN, MERGE)
+        is False
+    )
     assert api.comments == []
     assert "historical-current-state-evidence-unavailable" in capsys.readouterr().out

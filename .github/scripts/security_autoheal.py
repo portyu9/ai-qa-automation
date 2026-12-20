@@ -32,6 +32,8 @@ from security_alert_routing import (
 from security_historical_reconciliation import (
     HistoricalEvidenceError,
     binding_only_failure,
+)
+from security_historical_reconciliation import (
     reconcile_current_state as reconcile_historical_current_state,
 )
 from security_owner_review import (
@@ -3401,7 +3403,6 @@ def _terminal_merge_sha_from_live_or_graph(
     return matches[0]
 
 
-
 def _reconcile_historical_binding_failure(
     api: GitHubApi,
     pr: dict[str, Any],
@@ -3431,16 +3432,28 @@ def _reconcile_historical_binding_failure(
             )
 
         return reconcile_historical_current_state(
-            api, number=number, metadata=metadata, merge_sha=merge_sha, main_sha=main_sha,
-            binding=binding, trusted_gate=trusted_gate,
+            api,
+            number=number,
+            metadata=metadata,
+            merge_sha=merge_sha,
+            main_sha=main_sha,
+            binding=binding,
+            trusted_gate=trusted_gate,
             require_ancestor=require_ancestor,
             require_current_and_fixed=require_current_and_fixed,
         )
     except HistoricalEvidenceError as exc:
-        print(json.dumps({
-            "decision": "historical-current-state-evidence-unavailable",
-            "pr": pr.get("number"), "mergeSha": merge_sha, "evidence": str(exc),
-        }, sort_keys=True))
+        print(
+            json.dumps(
+                {
+                    "decision": "historical-current-state-evidence-unavailable",
+                    "pr": pr.get("number"),
+                    "mergeSha": merge_sha,
+                    "evidence": str(exc),
+                },
+                sort_keys=True,
+            )
+        )
         return False
 
 

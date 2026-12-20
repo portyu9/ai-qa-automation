@@ -25,17 +25,31 @@ STAMP = "2026-12-19T20:00:00Z"
 
 def run(run_id: int, name: str, path: str, sha: str, workflow: int) -> dict[str, Any]:
     return {
-        "id": run_id, "name": name, "path": path, "workflow_id": workflow,
-        "head_sha": sha, "head_branch": "main", "event": "workflow_run",
-        "run_attempt": 1, "status": "completed", "conclusion": "success",
+        "id": run_id,
+        "name": name,
+        "path": path,
+        "workflow_id": workflow,
+        "head_sha": sha,
+        "head_branch": "main",
+        "event": "workflow_run",
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
         "repository": {"full_name": history.REPOSITORY},
         "head_repository": {"full_name": history.REPOSITORY},
-        "created_at": STAMP, "updated_at": STAMP,
+        "created_at": STAMP,
+        "updated_at": STAMP,
     }
 
 
 def job(job_id: int, name: str, conclusion: str) -> dict[str, Any]:
-    return {"id": job_id, "name": name, "status": "completed", "conclusion": conclusion, "steps": []}
+    return {
+        "id": job_id,
+        "name": name,
+        "status": "completed",
+        "conclusion": conclusion,
+        "steps": [],
+    }
 
 
 class Api:
@@ -50,37 +64,70 @@ class Api:
         self.runs[ISSUER]["status"] = "in_progress"
         self.runs[ISSUER]["conclusion"] = None
         bind = job(10001, history.BIND_JOB, "failure")
-        bind["steps"] = [{"name": "Set up job", "conclusion": "success"},
-                         {"name": "Bind exact governed merge", "conclusion": "failure"}]
+        bind["steps"] = [
+            {"name": "Set up job", "conclusion": "success"},
+            {"name": "Bind exact governed merge", "conclusion": "failure"},
+        ]
         self.jobs = {
-            BRIDGE: [bind] + [job(10002 + i, name, "skipped")
-                             for i, name in enumerate(sorted(history.VALIDATION_JOBS))],
+            BRIDGE: [bind]
+            + [
+                job(10002 + i, name, "skipped")
+                for i, name in enumerate(sorted(history.VALIDATION_JOBS))
+            ],
             CI: [job(11001, "Required PR Gate", "success")],
             SECURITY: [job(11002, "security-gate", "success")],
         }
         self.workflows = {
-            "ci.yml": {"id": 901, "name": "ci", "path": ".github/workflows/ci.yml", "state": "active"},
-            "security.yml": {"id": 902, "name": "security", "path": ".github/workflows/security.yml", "state": "active"},
+            "ci.yml": {
+                "id": 901,
+                "name": "ci",
+                "path": ".github/workflows/ci.yml",
+                "state": "active",
+            },
+            "security.yml": {
+                "id": 902,
+                "name": "security",
+                "path": ".github/workflows/security.yml",
+                "state": "active",
+            },
         }
         self.inventory = {901: [self.runs[CI]], 902: [self.runs[SECURITY]]}
-        self.analyses = [{
-            "id": 12001, "commit_sha": MAIN, "ref": "refs/heads/main",
-            "analysis_key": ".github/workflows/protected-maintenance-merge.yml:qualified-codeql",
-            "environment": '{"language":"python"}', "category": "/language:python",
-            "tool": {"name": "CodeQL", "version": "2.27.0"},
-            "rules_count": 200, "results_count": 0, "error": "", "warning": "",
-        }]
+        self.analyses = [
+            {
+                "id": 12001,
+                "commit_sha": MAIN,
+                "ref": "refs/heads/main",
+                "analysis_key": ".github/workflows/protected-maintenance-merge.yml:qualified-codeql",
+                "environment": '{"language":"python"}',
+                "category": "/language:python",
+                "tool": {"name": "CodeQL", "version": "2.27.0"},
+                "rules_count": 200,
+                "results_count": 0,
+                "error": "",
+                "warning": "",
+            }
+        ]
         self.commits: dict[str, Any] = {}
         self.trees: dict[str, Any] = {}
         for index, ref in enumerate([BASE, HEAD, MERGE, MAIN], start=1):
             hashes = [f"{index * 10 + offset:040x}" for offset in range(3)]
             self.commits[ref] = {"sha": ref, "tree": {"sha": hashes[0]}}
             for depth, component in enumerate(["tests", "unit", "repair.py"]):
-                entry = {"path": component, "type": "tree", "mode": "040000",
-                         "sha": hashes[depth + 1] if depth < 2 else REPAIR_BLOB}
+                entry = {
+                    "path": component,
+                    "type": "tree",
+                    "mode": "040000",
+                    "sha": hashes[depth + 1] if depth < 2 else REPAIR_BLOB,
+                }
                 if depth == 2:
-                    entry.update(type="blob", mode="100644", sha=OLD_BLOB if ref == BASE else REPAIR_BLOB)
-                self.trees[hashes[depth]] = {"sha": hashes[depth], "truncated": False, "tree": [entry]}
+                    entry.update(
+                        type="blob", mode="100644", sha=OLD_BLOB if ref == BASE else REPAIR_BLOB
+                    )
+                self.trees[hashes[depth]] = {
+                    "sha": hashes[depth],
+                    "truncated": False,
+                    "tree": [entry],
+                }
         self.comments: list[dict[str, Any]] = []
         self.posts: list[tuple[str, Any]] = []
         self.gets: list[str] = []
@@ -123,9 +170,13 @@ class Api:
     def post(self, endpoint: str, payload: dict[str, Any]) -> dict[str, Any]:
         assert endpoint == f"/issues/{NUMBER}/comments"
         self.posts.append((endpoint, deepcopy(payload)))
-        comment = {"id": 13001 + len(self.comments), "body": payload["body"],
-                   "created_at": STAMP, "updated_at": STAMP,
-                   "user": {"login": "github-actions[bot]", "id": 41898282, "type": "Bot"}}
+        comment = {
+            "id": 13001 + len(self.comments),
+            "body": payload["body"],
+            "created_at": STAMP,
+            "updated_at": STAMP,
+            "user": {"login": "github-actions[bot]", "id": 41898282, "type": "Bot"},
+        }
         self.comments.append(comment)
         if self.after_post:
             self.after_post()
@@ -148,8 +199,11 @@ class Api:
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> Api:
     for key, value in {
-        "GITHUB_RUN_ID": str(ISSUER), "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": MAIN,
-        "GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": history.REPOSITORY,
+        "GITHUB_RUN_ID": str(ISSUER),
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_SHA": MAIN,
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REPOSITORY": history.REPOSITORY,
         "GITHUB_WORKFLOW_REF": f"{history.REPOSITORY}/{history.ISSUER_PATH}@refs/heads/main",
     }.items():
         monkeypatch.setenv(key, value)
@@ -164,12 +218,22 @@ def reconcile(api: Api) -> bool:
     candidate = binding(api)
     assert candidate is not None
     return history.reconcile_current_state(
-        api, number=NUMBER, metadata={"path": PATH, "base": BASE, "head": HEAD,
-                                    "routeRecordDigest": "4" * 64, "routePlanDigest": "5" * 64,
-                                    "routeArtifactDigest": "sha256:" + "6" * 64},
-        merge_sha=MERGE, main_sha=MAIN, binding=candidate,
+        api,
+        number=NUMBER,
+        metadata={
+            "path": PATH,
+            "base": BASE,
+            "head": HEAD,
+            "routeRecordDigest": "4" * 64,
+            "routePlanDigest": "5" * 64,
+            "routeArtifactDigest": "sha256:" + "6" * 64,
+        },
+        merge_sha=MERGE,
+        main_sha=MAIN,
+        binding=candidate,
         trusted_gate={"trustedGateRunId": 14001, "trustedStatusId": 14002},
-        require_ancestor=api.require_ancestor, require_current_and_fixed=api.require_current_and_fixed,
+        require_ancestor=api.require_ancestor,
+        require_current_and_fixed=api.require_current_and_fixed,
     )
 
 
@@ -177,7 +241,7 @@ def test_binding_only_disposition_is_truthful_durable_and_idempotent(api: Api) -
     assert reconcile(api)
     assert len(api.posts) == 1
     text = api.comments[0]["body"]
-    record = json.loads(text[len(history.PREFIX):-len(history.SUFFIX)])
+    record = json.loads(text[len(history.PREFIX) : -len(history.SUFFIX)])
     assert record["originalPostMergeVerified"] is False
     assert record["originalRouteArtifactRecertified"] is False
     assert record["disposition"] == "retained-repair-current-state-verified-not-original-validation"
@@ -192,12 +256,24 @@ def test_binding_only_disposition_is_truthful_durable_and_idempotent(api: Api) -
     assert len(api.posts) == 1
 
 
-@pytest.mark.parametrize("field,value", [
-    ("run_attempt", 2), ("run_attempt", True), ("head_sha", HEAD), ("head_branch", "feature"),
-    ("event", "pull_request"), ("status", "in_progress"), ("conclusion", "success"),
-    ("path", ".github/workflows/unreviewed.yml"), ("workflow_id", False), ("id", False),
-])
-def test_original_binding_identity_drift_never_gets_a_disposition(api: Api, field: str, value: Any) -> None:
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("run_attempt", 2),
+        ("run_attempt", True),
+        ("head_sha", HEAD),
+        ("head_branch", "feature"),
+        ("event", "pull_request"),
+        ("status", "in_progress"),
+        ("conclusion", "success"),
+        ("path", ".github/workflows/unreviewed.yml"),
+        ("workflow_id", False),
+        ("id", False),
+    ],
+)
+def test_original_binding_identity_drift_never_gets_a_disposition(
+    api: Api, field: str, value: Any
+) -> None:
     api.runs[BRIDGE][field] = value
     assert binding(api) is None
     assert api.posts == []
@@ -250,20 +326,39 @@ def test_retained_git_object_drift_is_blocking(api: Api, ref: str, change: str) 
     assert api.posts == []
 
 
-@pytest.mark.parametrize("path", ["../repair.py", "/repair.py", "tests//repair.py", "tests/./repair.py", "tests\\repair.py", "tests/\x00repair.py"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "../repair.py",
+        "/repair.py",
+        "tests//repair.py",
+        "tests/./repair.py",
+        "tests\\repair.py",
+        "tests/\x00repair.py",
+    ],
+)
 def test_unsafe_path_rejected(api: Api, path: str) -> None:
     with pytest.raises(history.HistoricalEvidenceError):
         history.retained_file(api, path, BASE, HEAD, MERGE, MAIN)
 
 
 @pytest.mark.parametrize("run_id", [CI, SECURITY])
-@pytest.mark.parametrize("field,value", [
-    ("conclusion", "failure"), ("status", "in_progress"), ("head_sha", HEAD),
-    ("head_branch", "feature"), ("path", ".github/workflows/forged.yml"),
-    ("run_attempt", False), ("repository", {"full_name": "other/repo"}),
-    ("head_repository", {"full_name": "other/repo"}),
-])
-def test_current_qualification_must_be_exact_and_successful(api: Api, run_id: int, field: str, value: Any) -> None:
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("conclusion", "failure"),
+        ("status", "in_progress"),
+        ("head_sha", HEAD),
+        ("head_branch", "feature"),
+        ("path", ".github/workflows/forged.yml"),
+        ("run_attempt", False),
+        ("repository", {"full_name": "other/repo"}),
+        ("head_repository", {"full_name": "other/repo"}),
+    ],
+)
+def test_current_qualification_must_be_exact_and_successful(
+    api: Api, run_id: int, field: str, value: Any
+) -> None:
     api.runs[run_id][field] = value
     with pytest.raises(history.HistoricalEvidenceError):
         reconcile(api)
@@ -291,14 +386,29 @@ def test_partial_jobs_inventory_fails_closed(api: Api) -> None:
         binding(api)
 
 
-@pytest.mark.parametrize("field,value", [
-    ("commit_sha", HEAD), ("ref", "refs/pull/1/merge"), ("results_count", 1),
-    ("results_count", False), ("rules_count", 0), ("rules_count", True),
-    ("error", "failed"), ("warning", "incomplete"), ("error", None),
-    ("tool", {"name": "other"}), ("tool", []), ("analysis_key", ".github/workflows/forged.yml:x"),
-    ("environment", None), ("category", None), ("id", True),
-])
-def test_codeql_requires_real_complete_zero_exact_subject_analysis(api: Api, field: str, value: Any) -> None:
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("commit_sha", HEAD),
+        ("ref", "refs/pull/1/merge"),
+        ("results_count", 1),
+        ("results_count", False),
+        ("rules_count", 0),
+        ("rules_count", True),
+        ("error", "failed"),
+        ("warning", "incomplete"),
+        ("error", None),
+        ("tool", {"name": "other"}),
+        ("tool", []),
+        ("analysis_key", ".github/workflows/forged.yml:x"),
+        ("environment", None),
+        ("category", None),
+        ("id", True),
+    ],
+)
+def test_codeql_requires_real_complete_zero_exact_subject_analysis(
+    api: Api, field: str, value: Any
+) -> None:
     api.analyses[0][field] = value
     with pytest.raises(history.HistoricalEvidenceError):
         reconcile(api)
@@ -313,11 +423,19 @@ def test_later_codeql_findings_are_not_masked_by_older_zero_results(api: Api) ->
         reconcile(api)
 
 
-@pytest.mark.parametrize("field,value", [
-    ("workflow_id", 999), ("run_attempt", 2), ("run_attempt", True), ("head_sha", HEAD),
-    ("event", "pull_request"), ("head_branch", "feature"), ("path", ".github/workflows/forged.yml"),
-    ("repository", {"full_name": "other/repo"}),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("workflow_id", 999),
+        ("run_attempt", 2),
+        ("run_attempt", True),
+        ("head_sha", HEAD),
+        ("event", "pull_request"),
+        ("head_branch", "feature"),
+        ("path", ".github/workflows/forged.yml"),
+        ("repository", {"full_name": "other/repo"}),
+    ],
+)
 def test_writer_must_be_exact_trusted_controller(api: Api, field: str, value: Any) -> None:
     api.runs[ISSUER][field] = value
     with pytest.raises(history.HistoricalEvidenceError):
@@ -325,12 +443,20 @@ def test_writer_must_be_exact_trusted_controller(api: Api, field: str, value: An
     assert api.posts == []
 
 
-@pytest.mark.parametrize("field,value", [
-    ("GITHUB_RUN_ID", ""), ("GITHUB_RUN_ATTEMPT", "2"), ("GITHUB_SHA", HEAD),
-    ("GITHUB_REF", "refs/heads/feature"), ("GITHUB_REPOSITORY", "other/repo"),
-    ("GITHUB_WORKFLOW_REF", "other/ref"),
-])
-def test_pending_writer_requires_actual_current_process_identity(api: Api, monkeypatch: pytest.MonkeyPatch, field: str, value: str) -> None:
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("GITHUB_RUN_ID", ""),
+        ("GITHUB_RUN_ATTEMPT", "2"),
+        ("GITHUB_SHA", HEAD),
+        ("GITHUB_REF", "refs/heads/feature"),
+        ("GITHUB_REPOSITORY", "other/repo"),
+        ("GITHUB_WORKFLOW_REF", "other/ref"),
+    ],
+)
+def test_pending_writer_requires_actual_current_process_identity(
+    api: Api, monkeypatch: pytest.MonkeyPatch, field: str, value: str
+) -> None:
     monkeypatch.setenv(field, value)
     with pytest.raises(history.HistoricalEvidenceError):
         reconcile(api)
@@ -350,8 +476,12 @@ def test_current_main_fixed_alert_and_ancestry_remain_mandatory(api: Api, failur
     assert api.posts == []
 
 
-@pytest.mark.parametrize("change", ["edited", "digest", "caveat", "duplicate", "failed_issuer", "rerun_issuer"])
-def test_persisted_record_cannot_be_rewritten_or_reused_after_origin_failure(api: Api, change: str) -> None:
+@pytest.mark.parametrize(
+    "change", ["edited", "digest", "caveat", "duplicate", "failed_issuer", "rerun_issuer"]
+)
+def test_persisted_record_cannot_be_rewritten_or_reused_after_origin_failure(
+    api: Api, change: str
+) -> None:
     assert reconcile(api)
     api.runs[ISSUER].update(status="completed", conclusion="success")
     comment = api.comments[0]
@@ -360,7 +490,7 @@ def test_persisted_record_cannot_be_rewritten_or_reused_after_origin_failure(api
     elif change == "digest":
         comment["body"] = comment["body"].replace('"recordDigest":"', '"recordDigest":"0')
     elif change == "caveat":
-        record = json.loads(comment["body"][len(history.PREFIX):-len(history.SUFFIX)])
+        record = json.loads(comment["body"][len(history.PREFIX) : -len(history.SUFFIX)])
         record["originalPostMergeVerified"] = True
         record["recordDigest"] = history._digest(record)
         comment["body"] = history.render_record(record)
