@@ -183,3 +183,5 @@ Every document is subordinate to the same rules:
 [← Repository README](../README.md)
 
 Copyright (c) 2026 Ƴunior Ƥortal (ƳƤ). See [`../LICENSE`](../LICENSE).
+
+- [Historical security repair reconciliation](SECURITY_HISTORY_RECONCILIATION.md) — retained-repair current-state evidence without retroactive validation claims.
