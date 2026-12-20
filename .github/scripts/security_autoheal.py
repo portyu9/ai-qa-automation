@@ -29,6 +29,11 @@ from security_alert_routing import (
 from security_alert_routing import (
     route_alert as route_security_alert,
 )
+from security_historical_reconciliation import (
+    HistoricalEvidenceError,
+    binding_only_failure,
+    reconcile_current_state as reconcile_historical_current_state,
+)
 from security_owner_review import (
     SECURITY_AUTOHEAL_LANE,
     OwnerReviewError,
@@ -3396,6 +3401,49 @@ def _terminal_merge_sha_from_live_or_graph(
     return matches[0]
 
 
+
+def _reconcile_historical_binding_failure(
+    api: GitHubApi,
+    pr: dict[str, Any],
+    main_sha: str,
+    merge_sha: str,
+) -> bool:
+    """Reconcile retained current state without certifying missing historical tests."""
+    try:
+        binding = binding_only_failure(api, _post_merge_bridge_runs(api, merge_sha), merge_sha)
+        if binding is None:
+            return False
+        config = load_config()
+        number, metadata, _merge_evidence = _verify_merged_repair_subject(
+            api, pr, main_sha, config, merge_sha=merge_sha
+        )
+        trusted_gate = _terminal_trusted_gate_evidence(api, number, metadata)
+
+        def require_current_and_fixed() -> None:
+            if _current_main(api, config) != main_sha:
+                raise HistoricalEvidenceError("main advanced during historical reconciliation")
+            if not _terminal_alert_is_fixed(api, metadata):
+                raise HistoricalEvidenceError("historical repair alert is not fixed")
+
+        def require_ancestor(ancestor: str, subject: str) -> None:
+            _require_terminal_ancestor_of_main(
+                api, ancestor, subject, label="historical current-state disposition"
+            )
+
+        return reconcile_historical_current_state(
+            api, number=number, metadata=metadata, merge_sha=merge_sha, main_sha=main_sha,
+            binding=binding, trusted_gate=trusted_gate,
+            require_ancestor=require_ancestor,
+            require_current_and_fixed=require_current_and_fixed,
+        )
+    except HistoricalEvidenceError as exc:
+        print(json.dumps({
+            "decision": "historical-current-state-evidence-unavailable",
+            "pr": pr.get("number"), "mergeSha": merge_sha, "evidence": str(exc),
+        }, sort_keys=True))
+        return False
+
+
 def _current_main_merged_repair(
     api: GitHubApi,
     main_sha: str,
@@ -3527,8 +3575,11 @@ def _current_main_merged_repair(
 
     live, merge_sha = proven_matches[0]
     number = int(live["number"])
-    if merge_sha != main_sha and _historical_terminal_bridge_failed(api, merge_sha, number):
-        return None
+    if merge_sha != main_sha:
+        if _reconcile_historical_binding_failure(api, live, main_sha, merge_sha):
+            return None
+        if _historical_terminal_bridge_failed(api, merge_sha, number):
+            return None
     return live, merge_sha
 
 
