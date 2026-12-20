@@ -20,6 +20,7 @@ permissions:
 concurrency:
   group: trusted-pr-auto-${{ github.sha }}
   cancel-in-progress: false
+  queue: max
 
 env:
   PYTHONUNBUFFERED: "1"

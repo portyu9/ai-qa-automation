@@ -50,7 +50,7 @@ EXPECTED_WORKFLOW_NAMES = {
     "trusted-pr-auto.yml",
 }
 EXPECTED_TRUSTED_AUTO_EXTENSION_BLOB_SHA = (
-    "9e81ea95d1761f035d112737c93c28847a5c7b24"  # pragma: allowlist secret
+    "648ea4fb36b2d182d6235a8baa8c831ffcbf02e0"  # pragma: allowlist secret
 )
 EXPECTED_ORDINARY_CI_WORKFLOW_BLOB_SHA = (
     "711b2b2c7a68a4c110d80344d5d1d3943f5e2dc0"  # pragma: allowlist secret
@@ -58,7 +58,7 @@ EXPECTED_ORDINARY_CI_WORKFLOW_BLOB_SHA = (
 EXPECTED_CODEQL_WORKFLOW_BLOB_SHA = (
     "775763b964a178bca3c6591b78debdd2861f8c19"  # pragma: allowlist secret
 )
-EXPECTED_CURRENT_MAIN_CI_WAKE_WORKFLOW_BLOB_SHA = "5419fb5559e6b495c62759f79646d5ad479064a4"  # pragma: allowlist secret — reviewed immutable workflow Git blob
+EXPECTED_CURRENT_MAIN_CI_WAKE_WORKFLOW_BLOB_SHA = "1c56704ee8832035151b0cc8e4c8a4a00c74eb8f"  # pragma: allowlist secret — reviewed immutable workflow Git blob
 EXPECTED_POST_MERGE_CI_WORKFLOW_BLOB_SHA = (
     "49ab68971e9cecdfe2cc6d6e646f54a4220f8d7c"  # pragma: allowlist secret
 )
@@ -69,19 +69,19 @@ EXPECTED_DEPENDENCY_GOVERNANCE_PR_WORKFLOW_BLOB_SHA = (
     "3dc5369a47e903544f6e7e0f59579d4c82448cff"  # pragma: allowlist secret
 )
 EXPECTED_DEPENDENCY_GOVERNANCE_WORKFLOW_BLOB_SHA = (
-    "1f99deec256125d5fdc88b6d79f83c0c8580964b"  # pragma: allowlist secret
+    "e2ff5f221de3c0a866b56d8ff65079bfce2c089a"  # pragma: allowlist secret
 )
 EXPECTED_DEPENDENCY_TRUSTED_MERGE_WORKFLOW_BLOB_SHA = (
-    "f5f588d63076f3c366dba9fcfd8520a5c144aac1"  # pragma: allowlist secret
+    "49cbbf61bf24347e7df9883fbfa21188ea991d8e"  # pragma: allowlist secret
 )
 EXPECTED_SECURITY_AUTOHEAL_PR_WORKFLOW_BLOB_SHA = (
     "e793b25b28ca81b34a05a37eb87ca38fc00f2e2e"  # pragma: allowlist secret
 )
 EXPECTED_SECURITY_AUTOHEAL_WORKFLOW_BLOB_SHA = (
-    "c9996a6ef24087c6d2618c3b06a0b0c0df4e02d9"  # pragma: allowlist secret
+    "7d0d83ae99cdeaf5822d15fc70a3559b1072dc97"  # pragma: allowlist secret
 )
 EXPECTED_PROTECTED_REMEDIATION_WORKFLOW_BLOB_SHA = (
-    "e94fd16a7d1f821dac508f7ef6b556764a0e04a6"  # pragma: allowlist secret
+    "97747eae1ab9aeb96712ed46805675d942ef5a78"  # pragma: allowlist secret
 )
 EXPECTED_RULESET_RECONCILER_WORKFLOW_BLOB_SHA = (
     "392096edc51fc2353f36c68a216003d394bc3720"  # pragma: allowlist secret
@@ -102,7 +102,7 @@ CODEQL_ACTION_RE = re.compile(
 # Adopt the sole accepted, signed native Dependabot #419 owner workflow identity.
 # Superseded v7.0.0 Git object is no longer a valid authority.
 EXPECTED_PROTECTED_MAINTENANCE_WORKFLOW_BLOB_SHA = (
-    "2cc341fb65ede9dfe1b1c254eddc83bb1de10465"  # pragma: allowlist secret
+    "85ccb7dbf3a4da72f415682676c53bdb3657fc9c"  # pragma: allowlist secret
 )
 EXPECTED_PROTECTED_MAINTENANCE_SCRIPT_BLOB_SHA = (
     "957bdb1b311ea17ed11b19e605fbb940a255f801"  # pragma: allowlist secret
@@ -110,7 +110,7 @@ EXPECTED_PROTECTED_MAINTENANCE_SCRIPT_BLOB_SHA = (
 # Adopt the sole accepted, signed native Dependabot #419 merger workflow identity.
 # Superseded v7.0.0 Git object is no longer a valid authority.
 EXPECTED_PROTECTED_MAINTENANCE_MERGE_WORKFLOW_BLOB_SHA = (
-    "2b4e0900e3ce5f417ca88734f1529d7da3a16b8f"  # pragma: allowlist secret
+    "2e31589ee46929f4804a053fa52c8824dd5a458e"  # pragma: allowlist secret
 )
 EXPECTED_PROTECTED_MAINTENANCE_MERGER_BLOB_SHA = (
     "a485a2334289c115eba6ad612b463d108f572e69"  # pragma: allowlist secret
@@ -4057,6 +4057,8 @@ def verify_ci_contract(root: Path) -> dict[str, Any]:
     )
     ruleset_reconciler = _verify_ruleset_reconciler_workflow(workflows["ruleset-reconciler.yml"])
     trusted_auto = _trusted_auto._verify_trusted_auto_workflow(workflows["trusted-pr-auto.yml"])
+    for filename in _trusted_auto.QUEUED_CONTROLLER_GROUPS:
+        _trusted_auto._verify_controller_pending_queue(workflows[filename], filename)
     _verify_ruleset_drift_witness(root)
     return {
         "schema_version": 1,

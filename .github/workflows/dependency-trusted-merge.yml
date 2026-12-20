@@ -13,6 +13,7 @@ permissions:
 concurrency:
   group: dependency-trusted-merge-global-reconcile
   cancel-in-progress: false
+  queue: max
 
 jobs:
   resolve:

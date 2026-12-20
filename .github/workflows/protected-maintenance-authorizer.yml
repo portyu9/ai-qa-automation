@@ -19,6 +19,7 @@ permissions:
 concurrency:
   group: protected-maintenance-owner-authorizer
   cancel-in-progress: false
+  queue: max
 
 jobs:
   authorize:

@@ -387,3 +387,13 @@ Workflow authority comes from GitHub's immutable workflow revision, not candidat
 Read-only metadata acquisition has bounded retries for transient errors, rejects redirects, and never forwards its token to an asset host. The credential-free HTTPS archive download retains independent size, time and retry limits. Only a byte-count and SHA-256 verified local archive is passed to CodeQL. No advisory warning is suppressed, no failed evidence becomes success, and no permission, scanner result gate or trusted merge identity is relaxed.
 
 Logs preserve the actual workflow/action revisions, selected CLI/tag, archive digest and size. Missing or inconsistent upstream evidence fails closed; the resolver does not silently fall back to a cached or obsolete scanner. Tests execute the exact inline resolver in all four analysis jobs, including a simulated future action-pin/runtime change and adversarial identity, integrity and retry cases.
+
+## Bounded pending controller queues
+
+Trusted validation, owner authorization, dependency and protected maintenance merging, security reconciliation, and current-main recovery retain their existing single-execution concurrency groups with running cancellation disabled. Each explicitly selects GitHub's `queue: max` so a later skipped notification does not replace the sole pending legitimate wake.
+
+The native queue permits up to 100 pending runs per group, not unlimited retention. Additional arrivals can be canceled when full, and processing order is based on when runs begin waiting rather than a guarantee of dispatch order. Independent scheduled reconciliation remains required. Every dequeued controller still revalidates its current main, exact live subject and independent authorization before acting; stale queued code receives no new authority.
+
+This changes scheduling, not merge permissions or qualification. It does not create per-event or per-run controller mutexes, authorize arbitrary PR events, reuse old head evidence, or relax the dedicated-App status requirement. Ordinary PR CI and Security retain superseding-revision cancellation. Reusable validation remains bound to its exact subject and caller.
+
+The CI authority contract freezes each reviewed group with the exact noncanceling, maximum-pending mapping. Regression tests reject single-slot or absent queues, dynamic/duplicate/hidden keys, changed mutexes and running cancellation, including after deliberate outer workflow-hash rebinding. Successful unit tests establish the configuration contract; real queue admission and subsequent controller runs establish platform liveness.

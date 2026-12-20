@@ -21,6 +21,7 @@ permissions:
 concurrency:
   group: security-autoheal-reconcile
   cancel-in-progress: false
+  queue: max
 
 env:
   SECURITY_AUTOHEAL_CONFIG: .github/security-autoheal.json
