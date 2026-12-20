@@ -63,60 +63,244 @@ jobs:
           EXPECTED_SUBJECT_SHA: ${{ inputs.subject_sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SUBJECT_SHA"
 
-      - name: Acquire verified CodeQL 2.27.0 bundle
+      - name: Acquire verified action-linked CodeQL bundle
         id: codeql-tools
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          CODEQL_WORKFLOW_SHA: ${{ github.workflow_sha }}
+          CODEQL_JOB_ID: ${{ github.job }}
+          CODEQL_DEFINITION_PATH: .github/workflows/reusable-codeql.yml
         run: |
           set -euo pipefail
-          release_api='https://api.github.com/repos/github/codeql-action/releases/tags/codeql-bundle-v2.27.0'
-          asset_url='https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.0/codeql-bundle-linux64.tar.zst'
-          metadata="$RUNNER_TEMP/codeql-bundle-v2.27.0.release.json"
-          archive="$RUNNER_TEMP/codeql-bundle-linux64.tar.zst"
-          rm -f -- "$metadata" "$archive" "$archive.part"
-          curl --proto '=https' --tlsv1.2 --fail-with-body --location --silent --show-error \
-            --retry 2 --retry-all-errors --connect-timeout 20 --max-time 60 \
-            --max-filesize 1048576 \
-            -H "Authorization: Bearer $GITHUB_TOKEN" \
-            -H 'Accept: application/vnd.github+json' \
-            -H 'X-GitHub-Api-Version: 2022-11-28' \
-            "$release_api" -o "$metadata"
-          read -r expected_sha expected_size observed_url < <(
-            /usr/bin/python3 - "$metadata" <<'PY'
+          bundle_dir="$(mktemp -d "$RUNNER_TEMP/codeql-linked.XXXXXXXX")"
+          metadata="$bundle_dir/bundle-authority.json"
+          archive="$bundle_dir/codeql-bundle-linux64.tar.zst"
+          /usr/bin/python3 -I - <<'PY_LINKED_CODEQL' > "$metadata"
+          import base64
+          import hashlib
           import json
+          import os
           import re
+          import time
+          import urllib.error
+          import urllib.request
+
+          LIMIT = 1048576
+
+
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+
+
+          def unique_object(pairs):
+              result = {}
+              for key, value in pairs:
+                  require(key not in result, "duplicate JSON identity")
+                  result[key] = value
+              return result
+
+
+          def parse_json(raw):
+              require(len(raw) <= LIMIT, "oversized JSON evidence")
+              return json.loads(raw, object_pairs_hook=unique_object)
+
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  raise ValueError("GitHub metadata redirects are not authorized")
+
+
+          def get_json(endpoint):
+              require(endpoint.startswith("/repos/"), "invalid GitHub metadata endpoint")
+              request = urllib.request.Request(
+                  "https://api.github.com" + endpoint,
+                  headers={
+                      "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                  },
+              )
+              opener = urllib.request.build_opener(NoRedirect())
+              for attempt in range(3):
+                  try:
+                      with opener.open(request, timeout=20) as response:
+                          require(response.status == 200, "GitHub metadata must return HTTP 200")
+                          return parse_json(response.read(LIMIT + 1))
+                  except urllib.error.HTTPError as exc:
+                      if exc.code not in {429, 500, 502, 503, 504} or attempt == 2:
+                          raise
+                  except (urllib.error.URLError, TimeoutError):
+                      if attempt == 2:
+                          raise
+                  time.sleep(attempt + 1)
+              raise ValueError("bounded GitHub metadata acquisition exhausted")
+
+
+          def file_at(repo, path, revision):
+              require(
+                  re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", repo),
+                  "invalid repository",
+              )
+              require(re.fullmatch(r"[0-9a-f]{40}", revision), "immutable revision required")
+              require(
+                  path == "src/defaults.json"
+                  or re.fullmatch(r"\.github/workflows/[A-Za-z0-9_-]+\.yml", path),
+                  "unreviewed evidence path",
+              )
+              row = get_json(f"/repos/{repo}/contents/{path}?ref={revision}")
+              require(
+                  isinstance(row, dict)
+                  and row.get("type") == "file"
+                  and row.get("path") == path
+                  and row.get("encoding") == "base64"
+                  and not any(key in row for key in ("target", "submodule_git_url"))
+                  and type(row.get("size")) is int
+                  and 0 < row["size"] <= LIMIT
+                  and isinstance(row.get("content"), str)
+                  and isinstance(row.get("sha"), str),
+                  "GitHub file identity is incomplete",
+              )
+              raw = base64.b64decode("".join(row["content"].split()), validate=True)
+              require(len(raw) == row["size"], "GitHub file length drifted")
+              blob = hashlib.sha1(f"blob {len(raw)}\0".encode() + raw, usedforsecurity=False).hexdigest()
+              require(blob == row["sha"], "GitHub file blob identity drifted")
+              return raw.decode("utf-8")
+
+
+          def action_pin(source, job_id):
+              require(source.count("\njobs:\n") == 1, "workflow jobs are ambiguous")
+              jobs = source.split("\njobs:\n", 1)[1]
+              matches = list(re.finditer(r"^  ([A-Za-z0-9_-]+):\s*$", jobs, re.MULTILINE))
+              selected = [index for index, match in enumerate(matches) if match[1] == job_id]
+              require(len(selected) == 1, "actual CodeQL job is missing or ambiguous")
+              index = selected[0]
+              end = matches[index + 1].start() if index + 1 < len(matches) else len(jobs)
+              block = jobs[matches[index].start() : end]
+              pins = re.findall(
+                  r"^        uses: github/codeql-action/(init|analyze)@([0-9a-f]{40}) # v[0-9.]+$",
+                  block,
+                  re.MULTILINE,
+              )
+              require(
+                  len(pins) == 2
+                  and {name for name, _ in pins} == {"init", "analyze"}
+                  and len({sha for _, sha in pins}) == 1,
+                  "CodeQL initializer and analyzer must share one immutable action pin",
+              )
+              return pins[0][1]
+
+
+          def resolve(env):
+              repo = env["GITHUB_REPOSITORY"]
+              revision = env["CODEQL_WORKFLOW_SHA"]
+              path = env["CODEQL_DEFINITION_PATH"]
+              job_id = env["CODEQL_JOB_ID"]
+              require(
+                  (path, job_id)
+                  in {
+                      (".github/workflows/codeql.yml", "codeql"),
+                      (".github/workflows/codeql.yml", "qualified-codeql"),
+                      (".github/workflows/reusable-codeql.yml", "qualified-codeql"),
+                      (".github/workflows/trusted-pr-auto.yml", "bot-codeql"),
+                  },
+                  "unreviewed analyzer definition",
+              )
+              workflow_ref = env["GITHUB_WORKFLOW_REF"]
+              require(workflow_ref.startswith(repo + "/"), "foreign caller workflow")
+              caller, separator, ref = workflow_ref[len(repo) + 1 :].partition("@")
+              require(separator == "@" and ref.startswith("refs/"), "malformed caller workflow ref")
+              source = file_at(repo, path, revision)
+              if caller != path:
+                  require(path == ".github/workflows/reusable-codeql.yml", "unexpected workflow caller")
+                  caller_source = file_at(repo, caller, revision)
+                  require(
+                      re.search(
+                          r"^    uses: \./\.github/workflows/reusable-codeql\.yml$",
+                          caller_source,
+                          re.MULTILINE,
+                      ),
+                      "reusable CodeQL must be same-commit local workflow authority",
+                  )
+              pin = action_pin(source, job_id)
+              defaults = parse_json(file_at("github/codeql-action", "src/defaults.json", pin))
+              require(isinstance(defaults, dict), "malformed action defaults")
+              version, tag = defaults.get("cliVersion"), defaults.get("bundleVersion")
+              require(
+                  isinstance(version, str)
+                  and re.fullmatch(
+                      r"(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})\.(?:0|[1-9][0-9]{0,3})", version
+                  )
+                  and tag == "codeql-bundle-v" + version,
+                  "action defaults must identify a matching stable CLI and bundle",
+              )
+              require(tuple(map(int, version.split("."))) >= (2, 27, 7), "CLI below reviewed security floor")
+              release = get_json(f"/repos/github/codeql-action/releases/tags/{tag}")
+              require(
+                  isinstance(release, dict)
+                  and release.get("tag_name") == tag
+                  and release.get("draft") is False
+                  and release.get("prerelease") is False
+                  and isinstance(release.get("assets"), list),
+                  "CodeQL release identity is not stable and exact",
+              )
+              asset_name = "codeql-bundle-linux64.tar.zst"
+              assets = [
+                  asset
+                  for asset in release["assets"]
+                  if isinstance(asset, dict) and asset.get("name") == asset_name
+              ]
+              require(len(assets) == 1, "CodeQL release asset is missing or ambiguous")
+              asset = assets[0]
+              digest, size = asset.get("digest"), asset.get("size")
+              url = f"https://github.com/github/codeql-action/releases/download/{tag}/{asset_name}"
+              require(
+                  isinstance(digest, str)
+                  and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+                  and type(size) is int
+                  and 0 < size <= 1073741824
+                  and asset.get("browser_download_url") == url
+                  and asset.get("state") == "uploaded",
+                  "CodeQL release asset integrity or origin is invalid",
+              )
+              return {
+                  "workflowSha": revision,
+                  "workflowPath": path,
+                  "jobId": job_id,
+                  "actionSha": pin,
+                  "cliVersion": version,
+                  "bundleTag": tag,
+                  "sha256": digest.removeprefix("sha256:"),
+                  "size": size,
+                  "url": url,
+              }
+
+
+          if __name__ == "__main__":
+              try:
+                  print(json.dumps(resolve(os.environ), sort_keys=True))
+              except (
+                  ValueError,
+                  KeyError,
+                  TypeError,
+                  UnicodeError,
+                  urllib.error.URLError,
+                  TimeoutError,
+              ) as exc:
+                  raise SystemExit(f"CodeQL bundle authority unavailable: {type(exc).__name__}") from None
+          PY_LINKED_CODEQL
+          cat "$metadata"
+          read -r expected_sha expected_size asset_url < <(
+            /usr/bin/python3 -I - "$metadata" <<'PY_ASSET'
+          import json
           import sys
           from pathlib import Path
 
-          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          if payload.get("tag_name") != "codeql-bundle-v2.27.0":
-              raise SystemExit("CodeQL release tag identity drifted")
-          if payload.get("draft") is not False or payload.get("prerelease") is not False:
-              raise SystemExit("CodeQL release is not a stable published release")
-          matches = [
-              asset
-              for asset in payload.get("assets", [])
-              if isinstance(asset, dict)
-              and asset.get("name") == "codeql-bundle-linux64.tar.zst"
-          ]
-          if len(matches) != 1:
-              raise SystemExit("CodeQL release asset identity is missing or ambiguous")
-          asset = matches[0]
-          digest = asset.get("digest")
-          size = asset.get("size")
-          url = asset.get("browser_download_url")
-          if not isinstance(digest, str) or re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None:
-              raise SystemExit("CodeQL release asset lacks a canonical SHA-256 digest")
-          if not isinstance(size, int) or isinstance(size, bool) or size < 1:
-              raise SystemExit("CodeQL release asset size is invalid")
-          if not isinstance(url, str):
-              raise SystemExit("CodeQL release asset URL is invalid")
-          print(digest.removeprefix("sha256:"), size, url)
-          PY
+          record = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          print(record["sha256"], record["size"], record["url"])
+          PY_ASSET
           )
-          test "$observed_url" = "$asset_url"
-          test "$expected_size" -le 1073741824
-          curl --proto '=https' --tlsv1.2 --fail-with-body --location --silent --show-error \
+          curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail-with-body --location --silent --show-error \
             --retry 2 --retry-all-errors --connect-timeout 20 --max-time 300 \
             --max-filesize 1073741824 \
             "$asset_url" -o "$archive.part"

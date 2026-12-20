@@ -50,13 +50,13 @@ EXPECTED_WORKFLOW_NAMES = {
     "trusted-pr-auto.yml",
 }
 EXPECTED_TRUSTED_AUTO_EXTENSION_BLOB_SHA = (
-    "9b34687398eafc0f07f62c49451d39b0dbb12a9d"  # pragma: allowlist secret
+    "9e81ea95d1761f035d112737c93c28847a5c7b24"  # pragma: allowlist secret
 )
 EXPECTED_ORDINARY_CI_WORKFLOW_BLOB_SHA = (
     "711b2b2c7a68a4c110d80344d5d1d3943f5e2dc0"  # pragma: allowlist secret
 )
 EXPECTED_CODEQL_WORKFLOW_BLOB_SHA = (
-    "e3bd0a55f2c86a1c78a9e7005c9f6d9562bee590"  # pragma: allowlist secret
+    "775763b964a178bca3c6591b78debdd2861f8c19"  # pragma: allowlist secret
 )
 EXPECTED_CURRENT_MAIN_CI_WAKE_WORKFLOW_BLOB_SHA = "5419fb5559e6b495c62759f79646d5ad479064a4"  # pragma: allowlist secret — reviewed immutable workflow Git blob
 EXPECTED_POST_MERGE_CI_WORKFLOW_BLOB_SHA = (
@@ -599,7 +599,9 @@ def _verify_codeql_workflow(text: str) -> dict[str, Any]:
     qualified_raw = base._job_block(text, "qualified-codeql")
     qualified = base._semantic_text(qualified_raw)
     _trusted_auto._verify_codeql_language_metadata(ordinary)
+    _trusted_auto._verify_action_linked_codeql_bundle(ordinary, ".github/workflows/codeql.yml")
     _trusted_auto._verify_codeql_language_metadata(qualified)
+    _trusted_auto._verify_action_linked_codeql_bundle(qualified, ".github/workflows/codeql.yml")
     publisher_raw = base._job_block(text, "publish-qualified-codeql")
     publisher = base._semantic_text(publisher_raw)
 
@@ -623,10 +625,8 @@ def _verify_codeql_workflow(text: str) -> dict[str, Any]:
         "    timeout-minutes: 20",
         f"uses: actions/checkout@{base.EXPECTED_ACTION_SHAS['actions/checkout']}",
         "          persist-credentials: false",
-        "      - name: Acquire verified CodeQL 2.27.0 bundle",
+        "      - name: Acquire verified action-linked CodeQL bundle",
         "        id: codeql-tools",
-        "release_api='https://api.github.com/repos/github/codeql-action/releases/tags/codeql-bundle-v2.27.0'",
-        "asset_url='https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.0/codeql-bundle-linux64.tar.zst'",
         're.fullmatch(r"sha256:[0-9a-f]{64}", digest)',
         'test "$observed_sha" = "$expected_sha"',
         "          tools: ${{ steps.codeql-tools.outputs.path }}",
@@ -666,10 +666,8 @@ def _verify_codeql_workflow(text: str) -> dict[str, Any]:
         'live_subject_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${EXPECTED_SUBJECT_REF}" --jq .object.sha)"',
         "          ref: ${{ inputs.subject_sha }}",
         'run: test "$(git rev-parse HEAD)" = "$EXPECTED_SUBJECT_SHA"',
-        "      - name: Acquire verified CodeQL 2.27.0 bundle",
+        "      - name: Acquire verified action-linked CodeQL bundle",
         "        id: codeql-tools",
-        "release_api='https://api.github.com/repos/github/codeql-action/releases/tags/codeql-bundle-v2.27.0'",
-        "asset_url='https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.0/codeql-bundle-linux64.tar.zst'",
         're.fullmatch(r"sha256:[0-9a-f]{64}", digest)',
         'test "$observed_sha" = "$expected_sha"',
         "          tools: ${{ steps.codeql-tools.outputs.path }}",
@@ -705,7 +703,7 @@ def _verify_codeql_workflow(text: str) -> dict[str, Any]:
             "codeql.yml publication must not execute candidate bytes or consume secrets"
         )
 
-    if semantic.count("      - name: Acquire verified CodeQL 2.27.0 bundle") != 2:
+    if semantic.count("      - name: Acquire verified action-linked CodeQL bundle") != 2:
         raise ValueError("codeql.yml must acquire one verified local bundle per analysis job")
     if semantic.count("          tools: ${{ steps.codeql-tools.outputs.path }}") != 2:
         raise ValueError("codeql.yml must bind both analyses to verified local bundle paths")
@@ -1337,6 +1335,7 @@ def _verify_reusable_codeql_workflow(text: str) -> dict[str, Any]:
         raise ValueError("reusable-codeql.yml concurrency drifted")
     job = base._semantic_text(base._job_block(text, "qualified-codeql"))
     _trusted_auto._verify_codeql_language_metadata(job)
+    _trusted_auto._verify_action_linked_codeql_bundle(job, ".github/workflows/reusable-codeql.yml")
     if _trusted_auto._job_permissions(job) != {
         "actions": "read",
         "contents": "read",
@@ -1355,7 +1354,7 @@ def _verify_reusable_codeql_workflow(text: str) -> dict[str, Any]:
         'test "$live_main_sha" = "$EXPECTED_SUBJECT_SHA"',
         "          ref: ${{ inputs.subject_sha }}",
         'run: test "$(git rev-parse HEAD)" = "$EXPECTED_SUBJECT_SHA"',
-        "      - name: Acquire verified CodeQL 2.27.0 bundle",
+        "      - name: Acquire verified action-linked CodeQL bundle",
         "          tools: ${{ steps.codeql-tools.outputs.path }}",
         "      - name: Analyze exact bound subject",
         "          ref: refs/heads/main",
