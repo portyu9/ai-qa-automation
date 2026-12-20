@@ -28,7 +28,7 @@ EXPECTED_WORKFLOW_NAMES = {
     "trusted-pr-auto.yml",
 }
 EXPECTED_TRUSTED_AUTO_WORKFLOW_BLOB_SHA = (
-    "cf9f9ed99f2e391d9395f3c747484003d957ea35"  # pragma: allowlist secret
+    "3f079baa0b3f35c3fe6839bc23d4ca5e8d782d90"  # pragma: allowlist secret
 )
 EXPECTED_BASE_VERIFIER_BLOB_SHA = (
     "36da67f140afb923872f2a006522b8024d8723af"  # pragma: allowlist secret
@@ -86,26 +86,29 @@ def _job_permissions(job: str) -> dict[str, str]:
     return values
 
 
-def _verify_codeql_language_matrix(job: str) -> None:
-    """Require actual Python matrix metadata without changing analyzer authority."""
+def _verify_codeql_language_metadata(job: str) -> None:
+    """Bind native analysis language metadata to the actual scanner configuration."""
     lines = [line for line in job.splitlines() if not line.lstrip().startswith("#")]
-    starts = [index for index, line in enumerate(lines) if line == "    strategy:"]
-    expected = [
-        "    strategy:",
-        "      fail-fast: false",
-        "      matrix:",
-        "        language: [python]",
-    ]
-    observed = []
-    if len(starts) == 1:
-        observed.append(lines[starts[0]])
-        for line in lines[starts[0] + 1 :]:
-            if line.startswith("    ") and not line.startswith("      ") and line.strip():
-                break
-            if line.strip():
-                observed.append(line)
-    if observed != expected or lines.count("          languages: python") != 1:
-        raise ValueError("CodeQL analysis requires the reviewed singleton Python language matrix")
+    metadata = '          matrix: \'{"language":"python"}\''
+    valid = (
+        "    strategy:" not in lines
+        and lines.count("          languages: python") == 1
+        and [line for line in lines if line.strip().startswith("matrix:")] == [metadata, metadata]
+    )
+    for action in ("init", "analyze"):
+        steps = [
+            step
+            for step in "\n".join(lines).split("\n      - name:")
+            if f"        uses: github/codeql-action/{action}@" in step
+        ]
+        valid = (
+            valid
+            and len(steps) == 1
+            and steps[0].splitlines().count(metadata) == 1
+            and steps[0].splitlines().count("        with:") == 1
+        )
+    if not valid:
+        raise ValueError("CodeQL must publish exact Python language metadata with stable job names")
 
 
 def _verify_frozen_base() -> None:
@@ -398,7 +401,7 @@ def _verify_trusted_auto_workflow(text: str) -> dict[str, Any]:
 
     quality_lanes = _base._verify_quality_lane_contract(text, name="trusted-pr-auto.yml")
 
-    _verify_codeql_language_matrix(bot_codeql)
+    _verify_codeql_language_metadata(bot_codeql)
     bot_codeql_permissions = _job_permissions(bot_codeql)
     if bot_codeql_permissions != {
         "actions": "read",

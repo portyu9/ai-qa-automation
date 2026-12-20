@@ -26,7 +26,7 @@ A failed or pending standalone gate cannot be replaced by recovery success. A ne
 
 ## Native CodeQL publisher and language identity
 
-The ordinary, exact-subject, reusable exact-main, and trusted CodeQL jobs each execute a singleton Python language matrix. GitHub's native analysis environment therefore records the same Python language that the actual scanner is configured to analyze. The CI contract verifies the exact singleton matrix and literal scanner language even when a test deliberately rebinds the workflow structure hash.
+The ordinary, exact-subject, reusable exact-main, and trusted CodeQL jobs explicitly supply the action's native language metadata input in both initialization and analysis. It must match the actual literal Python scanner setting. The CI contract enforces that binding, exactly one initializer/analyzer pair, and unchanged non-matrix job identities even when a test deliberately rebinds the workflow structure hash. Job strategies are not expanded: that would rename exact-name qualification gates.
 
 The historical reconciler recognizes the reviewed scheduled trusted publisher only at the exact `trusted-pr-auto.yml:bot-codeql` analysis key. Other jobs, unknown publishers, missing Python language metadata, non-main subjects, incomplete inventories, and nonzero findings remain unauthorized. Old null-language reports are not retrospectively reinterpreted or certified.
 

@@ -585,44 +585,58 @@ def test_trusted_auto_contract_rejects_candidate_owned_codeql_verifier(
         ci_contract.verify_ci_contract(root)
 
 
-_CODEQL_MATRIX_JOB = """  codeql:
+_CODEQL_LANGUAGE_JOB = """  codeql:
     name: CodeQL
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [python]
     steps:
       - name: Initialize
+        uses: github/codeql-action/init@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4.0.0
         with:
+          matrix: '{"language":"python"}'
           languages: python
+      - name: Analyze
+        uses: github/codeql-action/analyze@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v4.0.0
+        with:
+          matrix: '{"language":"python"}'
+          output: reports
 """
 
 
-def test_codeql_language_matrix_is_actual_singleton_python() -> None:
-    ci_contract._verify_codeql_language_matrix(_CODEQL_MATRIX_JOB)
+def test_codeql_metadata_matches_real_python_scanner_without_renaming_jobs() -> None:
+    ci_contract._verify_codeql_language_metadata(_CODEQL_LANGUAGE_JOB)
 
 
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("    strategy:\n", ""),
-        ("      fail-fast: false", "      fail-fast: true"),
-        ("        language: [python]", "        language: [javascript]"),
-        ("        language: [python]", "        language: [python, javascript]"),
-        ("        language: [python]", "        language: []"),
-        ("        language: [python]", "        language: ${{ inputs.language }}"),
-        ("        language: [python]", "        language: [python]\n        extra: [other]"),
-        ("        language: [python]", "        language: [python]\n        include: []"),
-        ("        language: [python]", "        language: [python]\n        exclude: []"),
+        ('          matrix: \'{"language":"python"}\'\n', ""),
+        ('{"language":"python"}', '{"language":"javascript"}'),
+        ('{"language":"python"}', '{"language":["python","javascript"]}'),
+        ('{"language":"python"}', "{}"),
+        ('{"language":"python"}', "null"),
+        ('{"language":"python"}', "${{ inputs.language }}"),
+        ('{"language":"python"}', '{"language":"python","extra":"other"}'),
+        ('{"language":"python"}', '{"language":"python","language":"javascript"}'),
         ("          languages: python", "          languages: javascript"),
         ("          languages: python", "          languages: ${{ inputs.language }}"),
-        ("    strategy:\n", "    strategy:\n    strategy:\n"),
+        ("    steps:\n", "    strategy:\n      matrix:\n        language: [python]\n    steps:\n"),
         ("          languages: python", "          languages: python\n          languages: python"),
+        (
+            "      - name: Analyze",
+            '      - name: Additional\n        with:\n          matrix: \'{"language":"python"}\'\n      - name: Analyze',
+        ),
+        ("github/codeql-action/analyze@", "github/codeql-action/other@"),
+        ("        with:\n", "        inputs:\n"),
     ],
 )
-def test_codeql_language_matrix_rejects_semantic_drift(old: str, new: str) -> None:
-    with pytest.raises(ValueError, match="singleton Python language matrix"):
-        ci_contract._verify_codeql_language_matrix(_CODEQL_MATRIX_JOB.replace(old, new))
+def test_codeql_language_metadata_rejects_semantic_drift(old: str, new: str) -> None:
+    with pytest.raises(ValueError, match="exact Python language metadata"):
+        ci_contract._verify_codeql_language_metadata(_CODEQL_LANGUAGE_JOB.replace(old, new))
+
+
+def test_codeql_metadata_rejects_disagreement_between_init_and_analyze() -> None:
+    altered = _CODEQL_LANGUAGE_JOB.replace('{"language":"python"}', '{"language":"javascript"}', 1)
+    with pytest.raises(ValueError, match="exact Python language metadata"):
+        ci_contract._verify_codeql_language_metadata(altered)
 
 
 @pytest.mark.parametrize(
@@ -644,9 +658,11 @@ def test_all_codeql_publishers_reject_language_drift_after_hash_rebinding(
     path = root / ".github" / "workflows" / workflow
     text = path.read_text(encoding="utf-8")
     job = ci_contract._job_block(text, job_id)
-    marker = "        language: [python]"
-    assert job.count(marker) == 1
-    mutated = text.replace(job, job.replace(marker, "        language: [javascript]"), 1)
+    marker = '          matrix: \'{"language":"python"}\''
+    assert job.count(marker) == 2
+    mutated = text.replace(
+        job, job.replace(marker, '          matrix: \'{"language":"javascript"}\'', 1), 1
+    )
     path.write_text(mutated, encoding="utf-8")
     if workflow == "trusted-pr-auto.yml":
         _accept_mutated_workflow_hash(monkeypatch, mutated)
@@ -656,5 +672,5 @@ def test_all_codeql_publishers_reject_language_drift_after_hash_rebinding(
             "EXPECTED_CODEQL_WORKFLOW_BLOB_SHA",
             ci_contract._workflow_structure_sha1(mutated),
         )
-    with pytest.raises(ValueError, match="singleton Python language matrix"):
+    with pytest.raises(ValueError, match="exact Python language metadata"):
         ci_contract.verify_ci_contract(root)

@@ -726,10 +726,6 @@ jobs:
     if: ${{ !cancelled() && needs.preflight.result == 'success' && ((needs.preflight.outputs.eligible == 'true' && needs.preflight.outputs.lane != 'owner-routine' && needs.subject-guard.result == 'success') || (github.event_name == 'schedule' && needs.preflight.outputs.eligible == 'false' && needs.preflight.outputs.lane == 'none')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [python]
     permissions:
       actions: read
       contents: read
@@ -911,6 +907,7 @@ jobs:
       - name: Initialize governed bot CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
+          matrix: '{"language":"python"}'
           tools: ${{ steps.codeql-tools.outputs.path }}
           languages: python
           queries: security-extended
@@ -921,6 +918,7 @@ jobs:
           PYTHONSAFEPATH: ""
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
+          matrix: '{"language":"python"}'
           ref: ${{ steps.codeql-subject.outputs.ref }}
           sha: ${{ steps.codeql-subject.outputs.sha }}
           output: ${{ runner.temp }}/trusted-codeql-sarif

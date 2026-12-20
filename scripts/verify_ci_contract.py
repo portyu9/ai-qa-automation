@@ -50,13 +50,13 @@ EXPECTED_WORKFLOW_NAMES = {
     "trusted-pr-auto.yml",
 }
 EXPECTED_TRUSTED_AUTO_EXTENSION_BLOB_SHA = (
-    "edc066484ce5568d91612eca9449a38eb222c006"  # pragma: allowlist secret
+    "9b34687398eafc0f07f62c49451d39b0dbb12a9d"  # pragma: allowlist secret
 )
 EXPECTED_ORDINARY_CI_WORKFLOW_BLOB_SHA = (
     "711b2b2c7a68a4c110d80344d5d1d3943f5e2dc0"  # pragma: allowlist secret
 )
 EXPECTED_CODEQL_WORKFLOW_BLOB_SHA = (
-    "417c357d52d10af28be7b8c2356a02f573a4df40"  # pragma: allowlist secret
+    "e3bd0a55f2c86a1c78a9e7005c9f6d9562bee590"  # pragma: allowlist secret
 )
 EXPECTED_CURRENT_MAIN_CI_WAKE_WORKFLOW_BLOB_SHA = "5419fb5559e6b495c62759f79646d5ad479064a4"  # pragma: allowlist secret — reviewed immutable workflow Git blob
 EXPECTED_POST_MERGE_CI_WORKFLOW_BLOB_SHA = (
@@ -598,8 +598,8 @@ def _verify_codeql_workflow(text: str) -> dict[str, Any]:
     ordinary = base._semantic_text(ordinary_raw)
     qualified_raw = base._job_block(text, "qualified-codeql")
     qualified = base._semantic_text(qualified_raw)
-    _trusted_auto._verify_codeql_language_matrix(ordinary)
-    _trusted_auto._verify_codeql_language_matrix(qualified)
+    _trusted_auto._verify_codeql_language_metadata(ordinary)
+    _trusted_auto._verify_codeql_language_metadata(qualified)
     publisher_raw = base._job_block(text, "publish-qualified-codeql")
     publisher = base._semantic_text(publisher_raw)
 
@@ -1336,7 +1336,7 @@ def _verify_reusable_codeql_workflow(text: str) -> dict[str, Any]:
     ):
         raise ValueError("reusable-codeql.yml concurrency drifted")
     job = base._semantic_text(base._job_block(text, "qualified-codeql"))
-    _trusted_auto._verify_codeql_language_matrix(job)
+    _trusted_auto._verify_codeql_language_metadata(job)
     if _trusted_auto._job_permissions(job) != {
         "actions": "read",
         "contents": "read",
