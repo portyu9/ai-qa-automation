@@ -1772,3 +1772,80 @@ def test_security_mutation_cli_modes_reject_mixed_execution_before_loading_confi
 
     assert exc_info.value.code == 2
     assert events == []
+
+
+def test_distinct_historical_disposition_does_not_publish_ordinary_certificate(
+    config: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api = _TerminalApi(main_sha=CURRENT_MAIN, autoheal_head_sha=CURRENT_MAIN)
+    calls: list[tuple[str, str]] = []
+
+    def disposition(_api: Any, _pr: dict[str, Any], main: str, merge: str) -> bool:
+        calls.append((main, merge))
+        return True
+
+    monkeypatch.setattr(autoheal, "_reconcile_historical_binding_failure", disposition)
+    assert autoheal._reconcile_terminal_closure(api, CURRENT_MAIN, config) is False
+    assert calls == [(CURRENT_MAIN, MERGE)]
+    assert api.comments == []
+
+
+def test_binding_history_keeps_original_subject_and_trusted_gate_verification(
+    config: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api = _TerminalApi(main_sha=CURRENT_MAIN, autoheal_head_sha=CURRENT_MAIN)
+    pr = {"number": 987}
+    metadata = {"fixture": "verified-subject"}
+    binding = {"fixture": "binding-only"}
+    trusted = {"fixture": "independent-trusted-gate"}
+    calls: list[str] = []
+    monkeypatch.setattr(autoheal, "binding_only_failure", lambda *_args: binding)
+    monkeypatch.setattr(autoheal, "load_config", lambda: config)
+
+    def verify(
+        _api: Any, proposal: dict[str, Any], main: str, policy: Any, *, merge_sha: str
+    ) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        assert proposal is pr and main == CURRENT_MAIN and policy is config and merge_sha == MERGE
+        calls.append("subject")
+        return 987, metadata, {}
+
+    def gate(_api: Any, number: int, marker: dict[str, Any]) -> dict[str, Any]:
+        assert number == 987 and marker is metadata
+        calls.append("trusted-gate")
+        return trusted
+
+    def publish(_api: Any, **kwargs: Any) -> bool:
+        assert kwargs["metadata"] is metadata and kwargs["trusted_gate"] is trusted
+        assert kwargs["binding"] is binding and kwargs["merge_sha"] == MERGE
+        kwargs["require_current_and_fixed"]()
+        calls.append("distinct-current-state")
+        return True
+
+    monkeypatch.setattr(autoheal, "_verify_merged_repair_subject", verify)
+    monkeypatch.setattr(autoheal, "_terminal_trusted_gate_evidence", gate)
+    monkeypatch.setattr(autoheal, "_current_main", lambda *_args: CURRENT_MAIN)
+    monkeypatch.setattr(autoheal, "_terminal_alert_is_fixed", lambda *_args: True)
+    monkeypatch.setattr(autoheal, "reconcile_historical_current_state", publish)
+    assert autoheal._reconcile_historical_binding_failure(api, pr, CURRENT_MAIN, MERGE) is True
+    assert calls == ["subject", "trusted-gate", "distinct-current-state"]
+
+
+def test_unavailable_historical_evidence_does_not_waive_the_legacy_failure(
+    config: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    api = _TerminalApi(main_sha=CURRENT_MAIN, autoheal_head_sha=CURRENT_MAIN)
+
+    def unavailable(*_args: Any) -> None:
+        raise autoheal.HistoricalEvidenceError("incomplete current evidence")
+
+    monkeypatch.setattr(autoheal, "binding_only_failure", unavailable)
+    assert (
+        autoheal._reconcile_historical_binding_failure(api, {"number": 987}, CURRENT_MAIN, MERGE)
+        is False
+    )
+    assert api.comments == []
+    assert "historical-current-state-evidence-unavailable" in capsys.readouterr().out
