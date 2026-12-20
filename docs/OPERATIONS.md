@@ -377,3 +377,13 @@ See [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) for symptom-oriented guidance.
 [← Setup](SETUP.md) · [Troubleshooting →](TROUBLESHOOTING.md)
 
 Copyright (c) 2026 Ƴunior Ƥortal (ƳƤ). See [`../LICENSE`](../LICENSE).
+
+## Action-linked CodeQL runtime
+
+Every CodeQL analysis obtains a freshly downloaded, verified local bundle instead of trusting the hosted runner toolcache. The runtime is selected from `src/defaults.json` at the single immutable revision shared by the actual initializer and analyzer in the executing workflow. A Dependabot action-pin update therefore also updates the scanner runtime without a separately synchronized version pin.
+
+Workflow authority comes from GitHub's immutable workflow revision, not candidate checkout contents, the analysis subject SHA, a moving branch or a latest-release alias. Same-repository local reusable callers are verified at that same workflow revision. The resolver validates native file identities and Git blob bytes, matching stable CLI/tag defaults, a reviewed minimum security floor, and exactly one uploaded release asset with a canonical SHA-256 digest, bounded byte length and exact GitHub origin. The security floor is a minimum acceptable version, not the selected runtime version.
+
+Read-only metadata acquisition has bounded retries for transient errors, rejects redirects, and never forwards its token to an asset host. The credential-free HTTPS archive download retains independent size, time and retry limits. Only a byte-count and SHA-256 verified local archive is passed to CodeQL. No advisory warning is suppressed, no failed evidence becomes success, and no permission, scanner result gate or trusted merge identity is relaxed.
+
+Logs preserve the actual workflow/action revisions, selected CLI/tag, archive digest and size. Missing or inconsistent upstream evidence fails closed; the resolver does not silently fall back to a cached or obsolete scanner. Tests execute the exact inline resolver in all four analysis jobs, including a simulated future action-pin/runtime change and adversarial identity, integrity and retry cases.

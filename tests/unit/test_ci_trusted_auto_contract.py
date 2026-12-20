@@ -674,3 +674,49 @@ def test_all_codeql_publishers_reject_language_drift_after_hash_rebinding(
         )
     with pytest.raises(ValueError, match="exact Python language metadata"):
         ci_contract.verify_ci_contract(root)
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job_id"),
+    [
+        ("codeql.yml", "codeql"),
+        ("codeql.yml", "qualified-codeql"),
+        ("reusable-codeql.yml", "qualified-codeql"),
+        ("trusted-pr-auto.yml", "bot-codeql"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("github.workflow_sha", "github.sha"),
+        ('test "$observed_sha" = "$expected_sha"', "true"),
+        ("timeout=20", "timeout=2000"),
+        ("range(3)", "range(300)"),
+        ("--proto-redir '=https'", "--proto-redir '=all'"),
+    ],
+)
+def test_codeql_acquisition_stays_frozen_after_workflow_hash_rebinding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    workflow: str,
+    job_id: str,
+    before: str,
+    after: str,
+) -> None:
+    root = _copy_contract_repo(tmp_path)
+    path = root / ".github" / "workflows" / workflow
+    text = path.read_text(encoding="utf-8")
+    job = ci_contract._job_block(text, job_id)
+    assert before in job
+    mutated = text.replace(job, job.replace(before, after, 1), 1)
+    path.write_text(mutated, encoding="utf-8")
+    if workflow == "trusted-pr-auto.yml":
+        _accept_mutated_workflow_hash(monkeypatch, mutated)
+    elif workflow == "codeql.yml":
+        monkeypatch.setattr(
+            ci_contract,
+            "EXPECTED_CODEQL_WORKFLOW_BLOB_SHA",
+            ci_contract._workflow_structure_sha1(mutated),
+        )
+    with pytest.raises(ValueError, match="action-linked CodeQL bundle acquisition"):
+        ci_contract.verify_ci_contract(root)

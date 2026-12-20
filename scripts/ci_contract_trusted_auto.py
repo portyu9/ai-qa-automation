@@ -28,7 +28,7 @@ EXPECTED_WORKFLOW_NAMES = {
     "trusted-pr-auto.yml",
 }
 EXPECTED_TRUSTED_AUTO_WORKFLOW_BLOB_SHA = (
-    "3f079baa0b3f35c3fe6839bc23d4ca5e8d782d90"  # pragma: allowlist secret
+    "52604c2d1786417eeafcc1f738e552d9f43d3c13"  # pragma: allowlist secret
 )
 EXPECTED_BASE_VERIFIER_BLOB_SHA = (
     "36da67f140afb923872f2a006522b8024d8723af"  # pragma: allowlist secret
@@ -109,6 +109,22 @@ def _verify_codeql_language_metadata(job: str) -> None:
         )
     if not valid:
         raise ValueError("CodeQL must publish exact Python language metadata with stable job names")
+
+
+def _verify_action_linked_codeql_bundle(job: str, workflow_path: str) -> None:
+    """Freeze the complete acquisition boundary, not just reassuring substrings."""
+    name = "Acquire verified action-linked CodeQL bundle"
+    matches = [step for step in job.split("\n      - name: ") if step.startswith(name + "\n")]
+    if len(matches) != 1:
+        raise ValueError("action-linked CodeQL bundle acquisition must appear exactly once")
+    step = "      - name: " + matches[0].rstrip("\n") + "\n"
+    path_line = f"          CODEQL_DEFINITION_PATH: {workflow_path}\n"
+    if step.count(path_line) != 1:
+        raise ValueError("action-linked CodeQL bundle acquisition workflow identity drifted")
+    canonical = step.replace(path_line, "          CODEQL_DEFINITION_PATH: <WORKFLOW_PATH>\n")
+    expected = "4ec341aba78f65151b82f5644550ad0b1c7b2f56"  # pragma: allowlist secret
+    if _base._git_blob_sha1(canonical) != expected:
+        raise ValueError("action-linked CodeQL bundle acquisition differs from reviewed authority")
 
 
 def _verify_frozen_base() -> None:
@@ -402,6 +418,7 @@ def _verify_trusted_auto_workflow(text: str) -> dict[str, Any]:
     quality_lanes = _base._verify_quality_lane_contract(text, name="trusted-pr-auto.yml")
 
     _verify_codeql_language_metadata(bot_codeql)
+    _verify_action_linked_codeql_bundle(bot_codeql, ".github/workflows/trusted-pr-auto.yml")
     bot_codeql_permissions = _job_permissions(bot_codeql)
     if bot_codeql_permissions != {
         "actions": "read",
@@ -453,10 +470,8 @@ def _verify_trusted_auto_workflow(text: str) -> dict[str, Any]:
         "          persist-credentials: false",
         "          EXPECTED_SUBJECT_SHA: ${{ steps.codeql-subject.outputs.sha }}",
         '        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SUBJECT_SHA"',
-        "      - name: Acquire verified CodeQL 2.27.0 bundle",
+        "      - name: Acquire verified action-linked CodeQL bundle",
         "        id: codeql-tools",
-        "release_api='https://api.github.com/repos/github/codeql-action/releases/tags/codeql-bundle-v2.27.0'",
-        "asset_url='https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.0/codeql-bundle-linux64.tar.zst'",
         're.fullmatch(r"sha256:[0-9a-f]{64}", digest)',
         'test "$observed_sha" = "$expected_sha"',
         "      - name: Initialize governed bot CodeQL",
@@ -476,7 +491,7 @@ def _verify_trusted_auto_workflow(text: str) -> dict[str, Any]:
     for fragment in required_bot_codeql:
         if fragment not in bot_codeql:
             raise ValueError(f"trusted bot CodeQL is missing reviewed fragment: {fragment}")
-    if bot_codeql.count("      - name: Acquire verified CodeQL 2.27.0 bundle") != 1:
+    if bot_codeql.count("      - name: Acquire verified action-linked CodeQL bundle") != 1:
         raise ValueError("trusted bot CodeQL must acquire exactly one verified local bundle")
     if bot_codeql.count("          tools: ${{ steps.codeql-tools.outputs.path }}") != 1:
         raise ValueError("trusted bot CodeQL must use exactly one verified local bundle path")
