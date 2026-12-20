@@ -240,10 +240,78 @@ def retained_file(
     return {"path": path, **current}
 
 
-def native_qualification(
-    api: Any, main_sha: str, filename: str, name: str, gate: str
-) -> dict[str, Any]:
-    main_sha = _sha(main_sha)
+RECOVERY_FILE = "current-main-ci-wake.yml"
+RECOVERY_NAME = "Trusted current-main CI wake"
+RECOVERY_PLAN = "Identify missing exact-main CI"
+RECOVERY_GATE = "Exact Current-Main Recovery Gate"
+RECOVERY_CI = "Validate exact accepted-main CI / Required PR Gate"
+RECOVERY_SECURITY = "Validate exact accepted-main CI / Security Gates"
+RECOVERY_CODEQL = "Validate exact accepted-main CodeQL / Exact-Subject CodeQL Analysis"
+RECOVERY_STEPS = {
+    RECOVERY_PLAN: ("Validate trusted main and review recent subject-bound CI",),
+    RECOVERY_CI: ("Require every automatic gate to succeed",),
+    RECOVERY_SECURITY: (
+        "Verify exact source revision",
+        "Install hash-locked security environment",
+        "Bandit static security scan",
+        "Audit hash-locked development dependency graph",
+        "Secret scan",
+    ),
+    RECOVERY_CODEQL: (
+        "Bind trusted-main dispatch to exact analysis subject",
+        "Verify exact source revision",
+        "Analyze exact bound subject",
+        "Require zero exact-subject CodeQL findings",
+    ),
+    RECOVERY_GATE: ("Require full exact-main CI and CodeQL",),
+}
+
+
+def _successful_steps(job: dict[str, Any], names: tuple[str, ...]) -> bool:
+    steps = job.get("steps")
+    return (
+        isinstance(steps, list)
+        and all(_object(step) for step in steps)
+        and all(
+            len(matches := [step for step in steps if step.get("name") == name]) == 1
+            and matches[0].get("status") == "completed"
+            and matches[0].get("conclusion") == "success"
+            for name in names
+        )
+    )
+
+
+def _recovery_noop(run: dict[str, Any], jobs: list[dict[str, Any]]) -> bool:
+    """Only the complete, unexecuted recovery topology is a non-validation wake."""
+    placeholders = {
+        "Validate exact accepted-main CI",
+        "Validate exact accepted-main CodeQL",
+        RECOVERY_GATE,
+    }
+    if len(jobs) != 4 or {job.get("name") for job in jobs} != placeholders | {RECOVERY_PLAN}:
+        return False
+    if any(job.get("status") != "completed" for job in jobs):
+        return False
+    plan = next(job for job in jobs if job["name"] == RECOVERY_PLAN)
+    if run.get("conclusion") == "skipped":
+        return all(
+            job.get("conclusion") == "skipped" and job.get("steps") in (None, []) for job in jobs
+        )
+    return (
+        run.get("conclusion") == "success"
+        and plan.get("conclusion") == "success"
+        and _successful_steps(plan, RECOVERY_STEPS[RECOVERY_PLAN])
+        and all(
+            job.get("conclusion") == "skipped" and job.get("steps") in (None, [])
+            for job in jobs
+            if job["name"] in placeholders
+        )
+    )
+
+
+def _latest_qualification(
+    api: Any, main_sha: str, filename: str, name: str, *, recovery: bool = False
+) -> tuple[dict[str, Any], list[dict[str, Any]] | None] | None:
     workflow = api.get(f"/actions/workflows/{filename}")
     _require(
         _object(workflow)
@@ -253,55 +321,182 @@ def native_qualification(
         and workflow.get("state") == "active",
         "current qualification workflow identity is unavailable",
     )
-    data = api.get(
-        f"/actions/workflows/{workflow['id']}/runs?head_sha={main_sha}&branch=main&per_page=100"
-    )
-    rows = data.get("workflow_runs") if _object(data) else None
-    count = data.get("total_count") if _object(data) else None
+    seen: set[int] = set()
+    expected_count = None
+    previous_id = None
+    for page in range(1, 5):
+        data = api.get(
+            f"/actions/workflows/{workflow['id']}/runs?head_sha={main_sha}"
+            f"&branch=main&per_page=100&page={page}"
+        )
+        rows = data.get("workflow_runs") if _object(data) else None
+        count = data.get("total_count") if _object(data) else None
+        _require(
+            isinstance(count, int)
+            and not isinstance(count, bool)
+            and count >= 0
+            and isinstance(rows, list)
+            and len(rows) == min(100, max(0, count - (page - 1) * 100))
+            and all(_object(row) and _positive(row.get("id")) for row in rows),
+            "current qualification runs are truncated or malformed",
+        )
+        _require(
+            expected_count is None or expected_count == count,
+            "current qualification inventory changed during pagination",
+        )
+        expected_count = count
+        for row in sorted(rows, key=lambda item: item["id"], reverse=True):
+            _require(
+                row["id"] not in seen and (previous_id is None or row["id"] < previous_id),
+                "current qualification inventory is duplicated or out of order",
+            )
+            seen.add(row["id"])
+            previous_id = row["id"]
+            if row.get("event") not in NATIVE_EVENTS:
+                continue
+            run = api.get(f"/actions/runs/{row['id']}")
+            _require(
+                _object(run)
+                and _repo_matches(run)
+                and run.get("id") == row["id"]
+                and run.get("workflow_id") == workflow["id"]
+                and run.get("name") == name
+                and run.get("path") == workflow["path"]
+                and run.get("head_sha") == main_sha
+                and run.get("head_branch") == "main"
+                and run.get("event") in NATIVE_EVENTS
+                and _positive(run.get("run_attempt"))
+                and all(
+                    run.get(key) == row.get(key)
+                    for key in ("event", "run_attempt", "status", "conclusion")
+                ),
+                "latest current-main qualification is not an exact native run",
+            )
+            if not recovery:
+                # CI dispatch accepts an arbitrary subject_sha; its controller SHA
+                # is not proof that its actual test subject was current main.
+                _require(
+                    filename != "ci.yml" or run["event"] != "workflow_dispatch",
+                    "CI dispatch controller SHA does not bind its validation subject",
+                )
+                return run, None
+            _require(run["run_attempt"] == 1, "current-main recovery was rerun")
+            if run.get("status") != "completed" or run.get("conclusion") not in {
+                "success",
+                "skipped",
+            }:
+                return run, None
+            jobs = _jobs(api, run["id"])
+            if not _recovery_noop(run, jobs):
+                return run, jobs
+        if len(seen) == count:
+            return None
+    raise HistoricalEvidenceError("current qualification exceeds bounded recovery discovery")
+
+
+def _recovery_qualification(
+    run: dict[str, Any], jobs: list[dict[str, Any]], main_sha: str, filename: str
+) -> dict[str, Any]:
     _require(
-        isinstance(rows, list)
-        and isinstance(count, int)
-        and not isinstance(count, bool)
-        and count == len(rows)
-        and 0 < count <= 100
-        and all(_object(row) and _positive(row.get("id")) for row in rows),
-        "current qualification runs are absent, truncated, or malformed",
+        all(
+            job.get("head_sha") == main_sha
+            and job.get("status") == "completed"
+            and job.get("conclusion") == "success"
+            for job in jobs
+        ),
+        "current-main recovery contains an unbound, skipped, or failed validation job",
     )
-    eligible = [row for row in rows if row.get("event") in NATIVE_EVENTS]
-    _require(bool(eligible), "no current-main native qualification run")
-    latest = max(eligible, key=lambda row: row["id"])
-    run = api.get(f"/actions/runs/{latest['id']}")
+    required = {}
+    for name, steps in RECOVERY_STEPS.items():
+        matches = [job for job in jobs if job.get("name") == name]
+        _require(
+            len(matches) == 1 and _successful_steps(matches[0], steps),
+            "current-main recovery lacks successful actual gate/scanner steps: " + name,
+        )
+        required[name] = matches[0]["id"]
+    refs = run.get("referenced_workflows")
+    expected = {
+        f"{REPOSITORY}/.github/workflows/{file}@{main_sha}"
+        for file in ("reusable-ci.yml", "reusable-codeql.yml")
+    }
     _require(
-        _object(run)
-        and _repo_matches(run)
-        and run.get("id") == latest["id"]
-        and run.get("workflow_id") == workflow["id"]
-        and run.get("name") == name
-        and run.get("path") == workflow["path"]
-        and run.get("head_sha") == main_sha
-        and run.get("head_branch") == "main"
-        and run.get("event") in NATIVE_EVENTS
-        and _positive(run.get("run_attempt"))
-        and run.get("status") == "completed"
-        and run.get("conclusion") == "success",
-        "latest current-main qualification is not an exact successful native run",
+        isinstance(refs, list)
+        and len(refs) == len(expected)
+        and all(
+            _object(ref)
+            and isinstance(ref.get("path"), str)
+            and ref.get("sha") == main_sha
+            and ref.get("ref") == "refs/heads/main"
+            for ref in refs
+        )
+        and {ref.get("path") for ref in refs} == expected,
+        "recovery must call both reviewed reusable workflows at the exact main SHA",
     )
-    jobs = _jobs(api, run["id"])
-    matches = [job for job in jobs if job.get("name") == gate]
-    _require(
-        len(matches) == 1
-        and matches[0].get("status") == "completed"
-        and matches[0].get("conclusion") == "success",
-        "latest current-main required gate did not execute successfully",
-    )
+    gate = RECOVERY_CI if filename == "ci.yml" else RECOVERY_SECURITY
     return {
         "runId": run["id"],
         "runAttempt": run["run_attempt"],
-        "workflowId": workflow["id"],
-        "workflowPath": workflow["path"],
-        "gateJobId": matches[0]["id"],
+        "workflowId": run["workflow_id"],
+        "workflowPath": run["path"],
+        "gateJobId": required[gate],
         "gateName": gate,
+        "evidenceKind": "actual-trusted-main-reusable-validation",
+        "recoveryGateJobId": required[RECOVERY_GATE],
+        "codeqlJobId": required[RECOVERY_CODEQL],
+        "securityJobId": required[RECOVERY_SECURITY],
+        "referencedWorkflows": refs,
     }
+
+
+def native_qualification(
+    api: Any, main_sha: str, filename: str, name: str, gate: str
+) -> dict[str, Any]:
+    """Use actual native jobs, never a green planner or a synthetic check status."""
+    main_sha = _sha(main_sha)
+    _require(
+        (filename, name, gate)
+        in {
+            ("ci.yml", "ci", "Required PR Gate"),
+            ("security.yml", "security", "security-gate"),
+        },
+        "unreviewed current qualification contract",
+    )
+    native = _latest_qualification(api, main_sha, filename, name)
+    recovery = _latest_qualification(api, main_sha, RECOVERY_FILE, RECOVERY_NAME, recovery=True)
+    result = None
+    if native is not None:
+        run, _ = native
+        # A recovery success never overrides a failed or pending standalone gate.
+        _require(
+            run.get("status") == "completed" and run.get("conclusion") == "success",
+            "latest current-main qualification is not an exact successful native run",
+        )
+        jobs = _jobs(api, run["id"])
+        matches = [job for job in jobs if job.get("name") == gate]
+        _require(
+            len(matches) == 1
+            and matches[0].get("status") == "completed"
+            and matches[0].get("conclusion") == "success",
+            "latest current-main required gate did not execute successfully",
+        )
+        result = {
+            "runId": run["id"],
+            "runAttempt": run["run_attempt"],
+            "workflowId": run["workflow_id"],
+            "workflowPath": run["path"],
+            "gateJobId": matches[0]["id"],
+            "gateName": gate,
+        }
+    if recovery is not None and (native is None or recovery[0]["id"] > native[0]["id"]):
+        run, jobs = recovery
+        _require(
+            run.get("status") == "completed" and run.get("conclusion") == "success",
+            "latest current-main recovery validation did not succeed",
+        )
+        _require(jobs is not None, "current-main recovery job evidence is missing")
+        result = _recovery_qualification(run, jobs, main_sha, filename)
+    _require(result is not None, "no current-main native qualification run")
+    return result
 
 
 def exact_codeql_analyses(api: Any, main_sha: str) -> list[dict[str, Any]]:
