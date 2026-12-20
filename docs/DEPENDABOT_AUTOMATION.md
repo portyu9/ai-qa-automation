@@ -70,3 +70,13 @@ candidate CI and CodeQL, the dedicated App's Trusted PR Gate, the reviewed owner
 authorization policy, and exact prospective-merge revalidation. This transport
 never edits the bot branch, emits a terminal trusted status, changes repository
 rules, or skips post-merge validation.
+
+## Scanner update discovery and stabilization
+
+The root GitHub Actions entry checks for versions at 09:00 America/New_York every calendar day, including weekends, using a cron schedule. CodeQL action updates are excluded from the ordinary three-day version-update cooldown because this scanner also needs security fixes. Other Actions retain the stabilization window; package ecosystem schedules and grouping remain unchanged.
+
+This exception accelerates discovery only. Immutable pin validation, canonical bot/source provenance, exact-head CI and security gates, owner authorization and the independent Trusted PR Gate still decide whether an update may merge. A future version is not approved simply because the calendar or cooldown permits its discovery.
+
+The executable scanner policy tests reject weekly or weekday-only discovery, a disabled or redirected update lane, broad cooldown exclusions, missing scanners, mismatched or mutable action references, and versions below the reviewed scanner security floor. They also accept a future immutable scanner version, so the floor cannot freeze ordinary forward updates. The action-linked local bundle resolver then follows the actual accepted action revision while preserving byte-count, digest, origin and trusted-workflow verification.
+
+An empty bot queue is not evidence that scanners are current. Native update-job logs, actual accepted pins and post-merge scanner execution must agree. Native Dependency Review availability remains an independent coverage requirement; this discovery policy does not repair an administrative HTTP 403 refusal.
