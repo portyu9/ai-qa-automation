@@ -36,6 +36,7 @@ CODEQL_WORKFLOWS = {
     ".github/workflows/protected-maintenance-merge.yml",
     ".github/workflows/dependency-trusted-merge.yml",
     ".github/workflows/protected-security-remediation.yml",
+    ".github/workflows/trusted-pr-auto.yml",
 }
 NATIVE_EVENTS = {"push", "schedule", "workflow_run", "workflow_dispatch"}
 
@@ -525,6 +526,10 @@ def exact_codeql_analyses(api: Any, main_sha: str) -> list[dict[str, Any]]:
             and isinstance(key, str)
             and ":" in key
             and key.split(":", 1)[0] in CODEQL_WORKFLOWS
+            and (
+                key.split(":", 1)[0] != ".github/workflows/trusted-pr-auto.yml"
+                or key == ".github/workflows/trusted-pr-auto.yml:bot-codeql"
+            )
             and isinstance(environment, str)
             and isinstance(category, str),
             "exact-main CodeQL source identity is not a reviewed native analysis",

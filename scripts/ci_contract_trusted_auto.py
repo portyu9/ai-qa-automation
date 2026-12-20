@@ -28,7 +28,7 @@ EXPECTED_WORKFLOW_NAMES = {
     "trusted-pr-auto.yml",
 }
 EXPECTED_TRUSTED_AUTO_WORKFLOW_BLOB_SHA = (
-    "2ce5074d0e490e7a288bc30aa31fe98f27f1a921"  # pragma: allowlist secret
+    "3f079baa0b3f35c3fe6839bc23d4ca5e8d782d90"  # pragma: allowlist secret
 )
 EXPECTED_BASE_VERIFIER_BLOB_SHA = (
     "36da67f140afb923872f2a006522b8024d8723af"  # pragma: allowlist secret
@@ -84,6 +84,31 @@ def _job_permissions(job: str) -> dict[str, str]:
     if not values:
         raise ValueError("trusted automatic job permissions block must not be empty")
     return values
+
+
+def _verify_codeql_language_metadata(job: str) -> None:
+    """Bind native analysis language metadata to the actual scanner configuration."""
+    lines = [line for line in job.splitlines() if not line.lstrip().startswith("#")]
+    metadata = '          matrix: \'{"language":"python"}\''
+    valid = (
+        "    strategy:" not in lines
+        and lines.count("          languages: python") == 1
+        and [line for line in lines if line.strip().startswith("matrix:")] == [metadata, metadata]
+    )
+    for action in ("init", "analyze"):
+        steps = [
+            step
+            for step in "\n".join(lines).split("\n      - name:")
+            if f"        uses: github/codeql-action/{action}@" in step
+        ]
+        valid = (
+            valid
+            and len(steps) == 1
+            and steps[0].splitlines().count(metadata) == 1
+            and steps[0].splitlines().count("        with:") == 1
+        )
+    if not valid:
+        raise ValueError("CodeQL must publish exact Python language metadata with stable job names")
 
 
 def _verify_frozen_base() -> None:
@@ -376,6 +401,7 @@ def _verify_trusted_auto_workflow(text: str) -> dict[str, Any]:
 
     quality_lanes = _base._verify_quality_lane_contract(text, name="trusted-pr-auto.yml")
 
+    _verify_codeql_language_metadata(bot_codeql)
     bot_codeql_permissions = _job_permissions(bot_codeql)
     if bot_codeql_permissions != {
         "actions": "read",

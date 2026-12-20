@@ -852,3 +852,17 @@ def test_malformed_reusable_path_is_a_typed_evidence_refusal(recovery_api: Api) 
     recovery_api.runs[RECOVERY]["referenced_workflows"][0]["path"] = {}
     with pytest.raises(history.HistoricalEvidenceError, match="reviewed reusable"):
         reconcile(recovery_api)
+
+
+def test_reviewed_scheduled_trusted_scanner_is_a_native_analysis_publisher(api: Api) -> None:
+    api.analyses[0]["analysis_key"] = ".github/workflows/trusted-pr-auto.yml:bot-codeql"
+    assert reconcile(api)
+    assert len(api.posts) == 1
+
+
+@pytest.mark.parametrize("job", ["reporter", "bot-codeql:extra", "bot-codeql/other", "unknown"])
+def test_trusted_workflow_does_not_authorize_an_arbitrary_analysis_job(api: Api, job: str) -> None:
+    api.analyses[0]["analysis_key"] = ".github/workflows/trusted-pr-auto.yml:" + job
+    with pytest.raises(history.HistoricalEvidenceError, match="source identity"):
+        reconcile(api)
+    assert api.posts == []
