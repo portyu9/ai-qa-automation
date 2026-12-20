@@ -43,17 +43,48 @@ def validate(config: str, workflows: dict[str, str]) -> None:
         for line in config.splitlines()
         if line.strip() and not line.lstrip().startswith("#")
     )
+    if [line for line in text.splitlines() if not line.startswith(" ")] != [
+        "version: 2",
+        "updates:",
+    ]:
+        raise ValueError("scanner configuration requires one explicit version and updates root")
+    if "\t" in text:
+        raise ValueError("tab-indented scanner configuration is not reviewed")
     starts = list(re.finditer(r"^  - package-ecosystem: ([^\n]+)$", text, re.MULTILINE))
+    if len(re.findall(r"^  -", text, re.MULTILINE)) != len(starts):
+        raise ValueError("every update entry must name its ecosystem explicitly")
     selected = [i for i, match in enumerate(starts) if scalar(match[1]) == "github-actions"]
     if len(selected) != 1:
         raise ValueError("exactly one GitHub Actions update lane is required")
     index = selected[0]
     end = starts[index + 1].start() if index + 1 < len(starts) else len(text)
     block = text[starts[index].start() : end]
+    if re.search(r"(?m)^\s*<<:|(?:[:\-])\s+[&*][A-Za-z0-9_-]", block):
+        raise ValueError("scanner policy aliases and merge keys are not authorized")
     fields = re.findall(r"^    ([a-z-]+):(?: (.*))?$", block, re.MULTILINE)
+    top_lines = [
+        line
+        for line in block.splitlines()
+        if line.startswith("    ") and not line.startswith("     ") and line.strip()
+    ]
+    if len(top_lines) != len(fields):
+        raise ValueError("scanner policy contains an unreviewed top-level field shape")
     keys = [key for key, _ in fields]
     if len(set(keys)) != len(keys):
         raise ValueError("duplicate scanner lane fields are not authorized")
+    if not set(keys) <= {
+        "directory",
+        "rebase-strategy",
+        "schedule",
+        "open-pull-requests-limit",
+        "groups",
+        "commit-message",
+        "cooldown",
+        "labels",
+        "assignees",
+        "reviewers",
+    }:
+        raise ValueError("scanner policy contains an unreviewed field")
     values = {key: scalar(value) for key, value in fields}
     if (
         values.get("directory") != "/"
@@ -144,6 +175,16 @@ class ScannerUpdateTests(unittest.TestCase):
             ("    cooldown:", "    cooldown:\n    cooldown:"),
             ("    rebase-strategy: auto", "        - '*'\n    rebase-strategy: auto"),
             ("github-actions", "npm"),
+            ("    rebase-strategy: auto", "    <<: *hidden\n    rebase-strategy: auto"),
+            ("    rebase-strategy: auto", "    groups: &hidden {}\n    rebase-strategy: auto"),
+            ("    rebase-strategy: auto", "    groups: *hidden\n    rebase-strategy: auto"),
+            ("version: 2", "version: 2\nupdates: []"),
+            ("updates:", "updates:\n  - <<: *hidden"),
+            ("    rebase-strategy: auto", '    "ignore": []\n    rebase-strategy: auto'),
+            (
+                "    rebase-strategy: auto",
+                "    multi-ecosystem-group: hidden\n    rebase-strategy: auto",
+            ),
             ("open-pull-requests-limit: 5", "open-pull-requests-limit: 0"),
             ("rebase-strategy: auto", "rebase-strategy: disabled"),
             ('directory: "/"', 'directory: "/other"'),
