@@ -15,3 +15,11 @@ This path never merges a PR, dismisses an alert, alters permissions, relaxes the
 Candidate source was formatted with the existing hash-locked Ruff version through a read-only, no-secret workflow. The exact artifact and formatter wheel digest were verified independently, the formatted module's 105 adversarial tests passed locally, and the temporary workflow was removed. Ordinary CI continues to enforce its unchanged workflow-ingestion and source-quality contracts.
 
 Completion requires the ordinary and new adversarial tests, exact-head qualification, actual-main validation, and a real controller-written current-state disposition. Passing unit tests alone do not close the historical incident.
+
+## Native reusable current-main evidence
+
+A trusted current-main recovery can execute the complete reusable CI, security scanners, and CodeQL without creating separate standalone CI or Security workflow runs. Historical reconciliation records the actual caller workflow, required job IDs, and exact-main reusable workflow revisions; it does not invent standalone runs or substitute a green planning job.
+
+The complete native job inventory must be bound to the same main SHA and successful. The actual composite gate, reusable required gate, scanner installation and execution steps, source verification, and zero-finding CodeQL step must all succeed. GitHub must record both reviewed reusable workflows at that exact main commit. An arbitrary CI dispatch controller SHA is not proof of its separately supplied test subject.
+
+A failed or pending standalone gate cannot be replaced by recovery success. A newer failed recovery cannot be hidden behind an older green run. Discovery skips only a completely proved no-validation wake, paginates with stable totals and unique ordered identities, and fails closed at its bounded search limit. Missing, partial, rerun, ambiguous, or malformed evidence never authorizes disposition. Existing repair-retention, alert-fixed, server-recorded CodeQL, original-failure caveats, and durable issuer checks remain mandatory on every replay.
