@@ -23,3 +23,11 @@ A trusted current-main recovery can execute the complete reusable CI, security s
 The complete native job inventory must be bound to the same main SHA and successful. The actual composite gate, reusable required gate, scanner installation and execution steps, source verification, and zero-finding CodeQL step must all succeed. GitHub must record both reviewed reusable workflows at that exact main commit. An arbitrary CI dispatch controller SHA is not proof of its separately supplied test subject.
 
 A failed or pending standalone gate cannot be replaced by recovery success. A newer failed recovery cannot be hidden behind an older green run. Discovery skips only a completely proved no-validation wake, paginates with stable totals and unique ordered identities, and fails closed at its bounded search limit. Missing, partial, rerun, ambiguous, or malformed evidence never authorizes disposition. Existing repair-retention, alert-fixed, server-recorded CodeQL, original-failure caveats, and durable issuer checks remain mandatory on every replay.
+
+## Native CodeQL publisher and language identity
+
+The ordinary, exact-subject, reusable exact-main, and trusted CodeQL jobs each execute a singleton Python language matrix. GitHub's native analysis environment therefore records the same Python language that the actual scanner is configured to analyze. The CI contract verifies the exact singleton matrix and literal scanner language even when a test deliberately rebinds the workflow structure hash.
+
+The historical reconciler recognizes the reviewed scheduled trusted publisher only at the exact `trusted-pr-auto.yml:bot-codeql` analysis key. Other jobs, unknown publishers, missing Python language metadata, non-main subjects, incomplete inventories, and nonzero findings remain unauthorized. Old null-language reports are not retrospectively reinterpreted or certified.
+
+This producer-metadata correction does not upgrade the separately pinned CodeQL CLI runtime or claim that the original repair's failed post-merge validation succeeded. Scanner-runtime update propagation is tracked independently in issue #508.

@@ -25,6 +25,10 @@ jobs:
       security-events: write
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python]
     steps:
       - name: Bind trusted-main dispatch to exact analysis subject
         env:

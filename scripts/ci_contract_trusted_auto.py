@@ -28,7 +28,7 @@ EXPECTED_WORKFLOW_NAMES = {
     "trusted-pr-auto.yml",
 }
 EXPECTED_TRUSTED_AUTO_WORKFLOW_BLOB_SHA = (
-    "2ce5074d0e490e7a288bc30aa31fe98f27f1a921"  # pragma: allowlist secret
+    "cf9f9ed99f2e391d9395f3c747484003d957ea35"  # pragma: allowlist secret
 )
 EXPECTED_BASE_VERIFIER_BLOB_SHA = (
     "36da67f140afb923872f2a006522b8024d8723af"  # pragma: allowlist secret
@@ -84,6 +84,28 @@ def _job_permissions(job: str) -> dict[str, str]:
     if not values:
         raise ValueError("trusted automatic job permissions block must not be empty")
     return values
+
+
+def _verify_codeql_language_matrix(job: str) -> None:
+    """Require actual Python matrix metadata without changing analyzer authority."""
+    lines = [line for line in job.splitlines() if not line.lstrip().startswith("#")]
+    starts = [index for index, line in enumerate(lines) if line == "    strategy:"]
+    expected = [
+        "    strategy:",
+        "      fail-fast: false",
+        "      matrix:",
+        "        language: [python]",
+    ]
+    observed = []
+    if len(starts) == 1:
+        observed.append(lines[starts[0]])
+        for line in lines[starts[0] + 1 :]:
+            if line.startswith("    ") and not line.startswith("      ") and line.strip():
+                break
+            if line.strip():
+                observed.append(line)
+    if observed != expected or lines.count("          languages: python") != 1:
+        raise ValueError("CodeQL analysis requires the reviewed singleton Python language matrix")
 
 
 def _verify_frozen_base() -> None:
@@ -376,6 +398,7 @@ def _verify_trusted_auto_workflow(text: str) -> dict[str, Any]:
 
     quality_lanes = _base._verify_quality_lane_contract(text, name="trusted-pr-auto.yml")
 
+    _verify_codeql_language_matrix(bot_codeql)
     bot_codeql_permissions = _job_permissions(bot_codeql)
     if bot_codeql_permissions != {
         "actions": "read",

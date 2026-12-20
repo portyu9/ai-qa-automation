@@ -583,3 +583,78 @@ def test_trusted_auto_contract_rejects_candidate_owned_codeql_verifier(
 
     with pytest.raises(ValueError, match="trusted bot CodeQL is missing reviewed fragment"):
         ci_contract.verify_ci_contract(root)
+
+
+_CODEQL_MATRIX_JOB = """  codeql:
+    name: CodeQL
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python]
+    steps:
+      - name: Initialize
+        with:
+          languages: python
+"""
+
+
+def test_codeql_language_matrix_is_actual_singleton_python() -> None:
+    ci_contract._verify_codeql_language_matrix(_CODEQL_MATRIX_JOB)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("    strategy:\n", ""),
+        ("      fail-fast: false", "      fail-fast: true"),
+        ("        language: [python]", "        language: [javascript]"),
+        ("        language: [python]", "        language: [python, javascript]"),
+        ("        language: [python]", "        language: []"),
+        ("        language: [python]", "        language: ${{ inputs.language }}"),
+        ("        language: [python]", "        language: [python]\n        extra: [other]"),
+        ("        language: [python]", "        language: [python]\n        include: []"),
+        ("        language: [python]", "        language: [python]\n        exclude: []"),
+        ("          languages: python", "          languages: javascript"),
+        ("          languages: python", "          languages: ${{ inputs.language }}"),
+        ("    strategy:\n", "    strategy:\n    strategy:\n"),
+        ("          languages: python", "          languages: python\n          languages: python"),
+    ],
+)
+def test_codeql_language_matrix_rejects_semantic_drift(old: str, new: str) -> None:
+    with pytest.raises(ValueError, match="singleton Python language matrix"):
+        ci_contract._verify_codeql_language_matrix(_CODEQL_MATRIX_JOB.replace(old, new))
+
+
+@pytest.mark.parametrize(
+    ("workflow", "job_id"),
+    [
+        ("codeql.yml", "codeql"),
+        ("codeql.yml", "qualified-codeql"),
+        ("reusable-codeql.yml", "qualified-codeql"),
+        ("trusted-pr-auto.yml", "bot-codeql"),
+    ],
+)
+def test_all_codeql_publishers_reject_language_drift_after_hash_rebinding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    workflow: str,
+    job_id: str,
+) -> None:
+    root = _copy_contract_repo(tmp_path)
+    path = root / ".github" / "workflows" / workflow
+    text = path.read_text(encoding="utf-8")
+    job = ci_contract._job_block(text, job_id)
+    marker = "        language: [python]"
+    assert job.count(marker) == 1
+    mutated = text.replace(job, job.replace(marker, "        language: [javascript]"), 1)
+    path.write_text(mutated, encoding="utf-8")
+    if workflow == "trusted-pr-auto.yml":
+        _accept_mutated_workflow_hash(monkeypatch, mutated)
+    elif workflow == "codeql.yml":
+        monkeypatch.setattr(
+            ci_contract,
+            "EXPECTED_CODEQL_WORKFLOW_BLOB_SHA",
+            ci_contract._workflow_structure_sha1(mutated),
+        )
+    with pytest.raises(ValueError, match="singleton Python language matrix"):
+        ci_contract.verify_ci_contract(root)
