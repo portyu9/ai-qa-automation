@@ -19,6 +19,7 @@ permissions:
 concurrency:
   group: trusted-current-main-ci-wake
   cancel-in-progress: false
+  queue: max
 
 jobs:
   plan:

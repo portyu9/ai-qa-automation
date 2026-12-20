@@ -13,6 +13,7 @@ permissions:
 concurrency:
   group: protected-security-remediation-reconcile
   cancel-in-progress: false
+  queue: max
 
 jobs:
   reconcile:

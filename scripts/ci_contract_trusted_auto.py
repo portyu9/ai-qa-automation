@@ -28,7 +28,7 @@ EXPECTED_WORKFLOW_NAMES = {
     "trusted-pr-auto.yml",
 }
 EXPECTED_TRUSTED_AUTO_WORKFLOW_BLOB_SHA = (
-    "52604c2d1786417eeafcc1f738e552d9f43d3c13"  # pragma: allowlist secret
+    "d1c62e1c83bdef471b41a06b02bd3aa7b6c10f2f"  # pragma: allowlist secret
 )
 EXPECTED_BASE_VERIFIER_BLOB_SHA = (
     "36da67f140afb923872f2a006522b8024d8723af"  # pragma: allowlist secret
@@ -127,6 +127,45 @@ def _verify_action_linked_codeql_bundle(job: str, workflow_path: str) -> None:
         raise ValueError("action-linked CodeQL bundle acquisition differs from reviewed authority")
 
 
+QUEUED_CONTROLLER_GROUPS = {
+    "trusted-pr-auto.yml": "trusted-pr-auto-${{ github.sha }}",
+    "security-autoheal.yml": "security-autoheal-reconcile",
+    "protected-maintenance-merge.yml": "protected-maintenance-trusted-merger",
+    "dependency-trusted-merge.yml": "dependency-trusted-merge-global-reconcile",
+    "protected-maintenance-authorizer.yml": "protected-maintenance-owner-authorizer",
+    "dependency-governance.yml": "dependency-governance-global-reconcile",
+    "protected-security-remediation.yml": "protected-security-remediation-reconcile",
+    "current-main-ci-wake.yml": "trusted-current-main-ci-wake",
+}
+
+
+def _verify_controller_pending_queue(text: str, workflow: str) -> None:
+    """Keep one executing authority lane while retaining bounded pending wakes."""
+    if workflow not in QUEUED_CONTROLLER_GROUPS:
+        raise ValueError("unreviewed queued controller")
+    lines = [
+        line.rstrip()
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    starts = [index for index, line in enumerate(lines) if line == "concurrency:"]
+    observed = []
+    if len(starts) == 1:
+        observed.append(lines[starts[0]])
+        for line in lines[starts[0] + 1 :]:
+            if not line.startswith(" "):
+                break
+            observed.append(line)
+    expected = [
+        "concurrency:",
+        "  group: " + QUEUED_CONTROLLER_GROUPS[workflow],
+        "  cancel-in-progress: false",
+        "  queue: max",
+    ]
+    if observed != expected:
+        raise ValueError("trusted controller pending-queue authority drifted: " + workflow)
+
+
 def _verify_frozen_base() -> None:
     path = Path(_base.__file__)
     if path.is_symlink() or not path.is_file():
@@ -172,6 +211,8 @@ def _verify_trusted_auto_workflow(text: str) -> dict[str, Any]:
             raise ValueError("trusted automatic revision-serialization contract drifted")
     if "github.event." in concurrency or "github.run_id" in concurrency:
         raise ValueError("trusted automatic concurrency must not fork by individual wake identity")
+
+    _verify_controller_pending_queue(text, "trusted-pr-auto.yml")
 
     bot_codeql = _base._semantic_text(_base._job_block(text, "bot-codeql"))
     semantic_without_bot_codeql = semantic.replace(bot_codeql, "")
