@@ -20,8 +20,8 @@ cffi==2.1.1 \
     --hash=sha256:34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632
 charset-normalizer==3.5.3 \
     --hash=sha256:2a6f937e0b70133d1f826d0a253331b6fe1a4c874808cc12e16f2fb8177042f4
-claude-agent-sdk==0.2.198 \
-    --hash=sha256:ee025618f363dda0c7cfbfe81eac02956f4a66a10ab068c377c7620ca273dab1
+claude-agent-sdk==0.2.199 \
+    --hash=sha256:bca8dac87bbc664baeb65aa163175d54714d6c300cc54041cbfd2a450747563b
 click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37
 coverage==7.18.0 \
