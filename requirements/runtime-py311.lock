@@ -10,8 +10,8 @@ certifi==2026.11.20 \
     --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
 cffi==2.1.1 \
     --hash=sha256:34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632
-claude-agent-sdk==0.2.199 \
-    --hash=sha256:bca8dac87bbc664baeb65aa163175d54714d6c300cc54041cbfd2a450747563b
+claude-agent-sdk==0.2.200 \
+    --hash=sha256:344b9033b3568ca50ba00b19dea6ed6fbb59dedc8dc3a6c47ab5697d978af210
 click==8.5.1 \
     --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37
 cryptography==51.0.1 \
