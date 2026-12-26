@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import importlib.util
+import io
+import shutil
+import sys
+import unittest
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_module(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_cleanup_policy_and_real_ref_race() -> None:
+    previous = sys.modules.get("merged_branch_hygiene")
+    try:
+        load_module("merged_branch_hygiene", ROOT / ".github/scripts/merged_branch_hygiene.py")
+        checks = load_module(
+            "hygiene_policy_selfcheck", ROOT / ".github/scripts/merged_branch_hygiene_selfcheck.py"
+        )
+        output = io.StringIO()
+        result = unittest.TextTestRunner(stream=output).run(
+            unittest.defaultTestLoader.loadTestsFromTestCase(checks.PolicyTests)
+        )
+        assert result.wasSuccessful(), output.getvalue()
+    finally:
+        if previous is None:
+            sys.modules.pop("merged_branch_hygiene", None)
+        else:
+            sys.modules["merged_branch_hygiene"] = previous
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        ".github/workflows/merged-branch-hygiene.yml",
+        ".github/workflows/merged-branch-hygiene-pr.yml",
+        ".github/scripts/merged_branch_hygiene.py",
+        ".github/scripts/merged_branch_hygiene_selfcheck.py",
+    ],
+)
+def test_cleanup_authority_rejects_changed_or_symlinked_bytes(tmp_path: Path, relative: str) -> None:
+    contract = load_module("hygiene_ci_contract", ROOT / "scripts/verify_ci_contract.py")
+    for directory in (".github/scripts", ".github/workflows"):
+        (tmp_path / directory).mkdir(parents=True)
+    paths = [
+        ".github/workflows/merged-branch-hygiene.yml",
+        ".github/workflows/merged-branch-hygiene-pr.yml",
+        ".github/scripts/merged_branch_hygiene.py",
+        ".github/scripts/merged_branch_hygiene_selfcheck.py",
+    ]
+    for path in paths:
+        shutil.copyfile(ROOT / path, tmp_path / path)
+    assert contract._verify_merged_branch_hygiene(tmp_path)["merge_or_approval_authority"] is False
+    subject = tmp_path / relative
+    subject.write_text(subject.read_text() + "\n# unreviewed authority mutation\n")
+    with pytest.raises(ValueError, match="unreviewed"):
+        contract._verify_merged_branch_hygiene(tmp_path)
+    subject.unlink()
+    subject.symlink_to(ROOT / relative)
+    with pytest.raises(ValueError, match="symlink"):
+        contract._verify_merged_branch_hygiene(tmp_path)
