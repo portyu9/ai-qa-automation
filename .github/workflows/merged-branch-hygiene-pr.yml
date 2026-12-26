@@ -1,0 +1,30 @@
+name: Merged branch hygiene PR self-test
+
+on:
+  pull_request:
+    paths:
+      - '.github/scripts/merged_branch_hygiene.py'
+      - '.github/scripts/merged_branch_hygiene_selfcheck.py'
+      - '.github/workflows/merged-branch-hygiene.yml'
+      - '.github/workflows/merged-branch-hygiene-pr.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  self-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout candidate without persisted credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11.16'
+      - name: Compile controller and tests
+        run: python -m compileall -q .github/scripts/merged_branch_hygiene.py .github/scripts/merged_branch_hygiene_selfcheck.py
+      - name: Exercise preservation and exact-ref lease regressions
+        run: python .github/scripts/merged_branch_hygiene_selfcheck.py
