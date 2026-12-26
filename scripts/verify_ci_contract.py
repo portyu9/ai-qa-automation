@@ -34,9 +34,7 @@ def _read_reviewed_file(path: Path, *, maximum: int) -> str:
 
 def _authority_blob(text: str) -> str:
     data = text.encode("utf-8")
-    return hashlib.sha1(
-        f"blob {len(data)}\0".encode() + data, usedforsecurity=False
-    ).hexdigest()
+    return hashlib.sha1(f"blob {len(data)}\0".encode() + data, usedforsecurity=False).hexdigest()
 
 
 if _authority_blob(_read_reviewed_file(_ACCEPTED_PATH, maximum=256 * 1024)) != _ACCEPTED_BLOB:
@@ -51,15 +49,15 @@ sys.modules[_ACCEPTED_SPEC.name] = _accepted
 _ACCEPTED_SPEC.loader.exec_module(_accepted)
 
 _HYGIENE_WORKFLOW_STRUCTURES = {
-    "merged-branch-hygiene.yml": "77c9ab312361bfff2cc2705c9c338d7e05fd016a",
-    "merged-branch-hygiene-pr.yml": "a2811554467c0f66886ff2fa45192079d8216802",
+    "merged-branch-hygiene.yml": "77c9ab312361bfff2cc2705c9c338d7e05fd016a",  # pragma: allowlist secret — public workflow structure hash
+    "merged-branch-hygiene-pr.yml": "a2811554467c0f66886ff2fa45192079d8216802",  # pragma: allowlist secret — public workflow structure hash
 }
 _HYGIENE_SCRIPT_BLOBS = {
-    "merged_branch_hygiene.py": "f9bfbf03db06bfb06d628acdf3a66a2ccbeb87f3",  # pragma: allowlist secret
-    "merged_branch_hygiene_selfcheck.py": "529752139f3744d23486866254fb7c80f331977c",  # pragma: allowlist secret
+    "merged_branch_hygiene.py": "416f6bff809288a22fdb44fc78839649f640cf4d",  # pragma: allowlist secret
+    "merged_branch_hygiene_selfcheck.py": "14eb85ae26ce608dbb643241f5e56a5b99d3a5a3",  # pragma: allowlist secret
 }
-_accepted.EXPECTED_WORKFLOW_NAMES = (
-    _accepted.EXPECTED_WORKFLOW_NAMES | set(_HYGIENE_WORKFLOW_STRUCTURES)
+_accepted.EXPECTED_WORKFLOW_NAMES = _accepted.EXPECTED_WORKFLOW_NAMES | set(
+    _HYGIENE_WORKFLOW_STRUCTURES
 )
 _accepted.EXPECTED_WORKFLOW_COUNT = len(_accepted.EXPECTED_WORKFLOW_NAMES)
 _accepted.MAX_WORKFLOW_ENTRIES = _accepted.EXPECTED_WORKFLOW_COUNT

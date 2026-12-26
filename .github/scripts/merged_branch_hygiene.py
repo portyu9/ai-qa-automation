@@ -5,6 +5,7 @@ No merge, approval, alert dismissal or protection bypass authority is used. The
 controller runs from accepted main, never executes candidate code, and uses an
 explicit Git lease because DELETE /git/refs has no expected-SHA precondition.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -13,12 +14,12 @@ import os
 import re
 import subprocess
 import tempfile
-import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 SHA = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -43,11 +44,14 @@ def sha(value: Any) -> str:
 
 
 def safe_branch(value: Any) -> str:
-    require(isinstance(value, str) and BRANCH.fullmatch(value) is not None,
-            "not a Dependabot branch")
+    require(
+        isinstance(value, str) and BRANCH.fullmatch(value) is not None, "not a Dependabot branch"
+    )
     require(not any(part in value for part in ("..", "//", "@{")), "unsafe branch")
-    require(not any(part.startswith(".") or part.endswith((".", ".lock"))
-                    for part in value.split("/")), "unsafe branch component")
+    require(
+        not any(part.startswith(".") or part.endswith((".", ".lock")) for part in value.split("/")),
+        "unsafe branch component",
+    )
     require(not value.endswith("/"), "unsafe branch suffix")
     return value
 
@@ -66,12 +70,16 @@ class Api:
         self.opener = urllib.request.build_opener(NoRedirect())
 
     def get(self, path: str) -> Any:
-        require(path == "" or (path.startswith("/") and not path.startswith("//")), "invalid API path")
+        require(
+            path == "" or (path.startswith("/") and not path.startswith("//")), "invalid API path"
+        )
         request = urllib.request.Request(
             f"https://api.github.com/repos/{self.repository}{path}",
-            headers={"Authorization": f"Bearer {self.token}",
-                     "Accept": "application/vnd.github+json",
-                     "X-GitHub-Api-Version": "2022-11-28"},
+            headers={
+                "Authorization": f"Bearer {self.token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
         )
         with self.opener.open(request, timeout=30) as response:
             return json.load(response)
@@ -81,8 +89,10 @@ class Api:
         separator = "&" if "?" in path else "?"
         for page in range(1, MAX_PAGES + 1):
             batch = self.get(f"{path}{separator}per_page=100&page={page}")
-            require(isinstance(batch, list) and all(isinstance(x, dict) for x in batch),
-                    "invalid collection")
+            require(
+                isinstance(batch, list) and all(isinstance(x, dict) for x in batch),
+                "invalid collection",
+            )
             rows.extend(batch)
             if len(batch) < 100:
                 return rows
@@ -106,25 +116,39 @@ def open_references(prs: list[dict[str, Any]], repository: str) -> set[str]:
     return refs
 
 
-def candidate(pr: dict[str, Any], branch: dict[str, Any], repository: str,
-              default: str, now: datetime, references: set[str]) -> tuple[str, str, int]:
+def candidate(
+    pr: dict[str, Any],
+    branch: dict[str, Any],
+    repository: str,
+    default: str,
+    now: datetime,
+    references: set[str],
+) -> tuple[str, str, int]:
     name = safe_branch(branch.get("name"))
     head = sha((branch.get("commit") or {}).get("sha"))
     require(name != default and name not in references, "branch is still in use")
     require(branch.get("protected") is False, "branch is protected or protection unknown")
     require(pr.get("state") == "closed" and pr.get("merged") is True, "PR is not merged")
-    require((pr.get("user") or {}).get("login") == "dependabot[bot]" and
-            (pr.get("user") or {}).get("id") == 49699333, "not canonical Dependabot")
+    require(
+        (pr.get("user") or {}).get("login") == "dependabot[bot]"
+        and (pr.get("user") or {}).get("id") == 49699333,
+        "not canonical Dependabot",
+    )
     for side in ("head", "base"):
-        require(((pr.get(side) or {}).get("repo") or {}).get("full_name") == repository,
-                "cross-repository PR")
+        require(
+            ((pr.get(side) or {}).get("repo") or {}).get("full_name") == repository,
+            "cross-repository PR",
+        )
     require(pr["base"].get("ref") == default, "PR did not target default branch")
-    require(pr["head"].get("ref") == name and pr["head"].get("sha") == head,
-            "branch no longer matches merged head")
+    require(
+        pr["head"].get("ref") == name and pr["head"].get("sha") == head,
+        "branch no longer matches merged head",
+    )
     sha(pr.get("merge_commit_sha"))
     number = pr.get("number")
-    require(isinstance(number, int) and not isinstance(number, bool) and number > 0,
-            "invalid PR number")
+    require(
+        isinstance(number, int) and not isinstance(number, bool) and number > 0, "invalid PR number"
+    )
     stamp = pr.get("merged_at")
     require(isinstance(stamp, str), "missing merge timestamp")
     try:
@@ -137,53 +161,97 @@ def candidate(pr: dict[str, Any], branch: dict[str, Any], repository: str,
 
 def ancestry(api: Api, ancestor: str, main: str) -> None:
     result = api.get(f"/compare/{sha(ancestor)}...{sha(main)}")
-    require(isinstance(result, dict) and result.get("status") in ("ahead", "identical")
-            and (result.get("merge_base_commit") or {}).get("sha") == ancestor,
-            "unique or unproven history; preserve branch")
+    require(
+        isinstance(result, dict)
+        and result.get("status") in ("ahead", "identical")
+        and (result.get("merge_base_commit") or {}).get("sha") == ancestor,
+        "unique or unproven history; preserve branch",
+    )
 
 
 def current_main(api: Api, default: str, control: str) -> None:
     result = api.get("/branches/" + urllib.parse.quote(default, safe=""))
-    require(sha((result.get("commit") or {}).get("sha")) == control,
-            "accepted main moved; retry on a fresh trusted wake")
+    require(
+        sha((result.get("commit") or {}).get("sha")) == control,
+        "accepted main moved; retry on a fresh trusted wake",
+    )
 
 
 def lease_command(repository: str, name: str, expected: str) -> list[str]:
     require(REPOSITORY.fullmatch(repository) is not None, "invalid repository")
     ref = "refs/heads/" + safe_branch(name)
-    return ["git", "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=",
-            "-c", "http.followRedirects=false", "push", "--porcelain",
-            f"--force-with-lease={ref}:{sha(expected)}",
-            f"https://github.com/{repository}.git", f":{ref}"]
+    return [
+        "git",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "credential.helper=",
+        "-c",
+        "http.followRedirects=false",
+        "push",
+        "--porcelain",
+        f"--force-with-lease={ref}:{sha(expected)}",
+        f"https://github.com/{repository}.git",
+        f":{ref}",
+    ]
 
 
 def delete_with_lease(api: Api, name: str, expected: str) -> None:
     # A clean bare repository prevents candidate hooks/config from running.
     with tempfile.TemporaryDirectory(prefix="merged-branch-hygiene-") as work:
         askpass = Path(work) / "askpass"
-        askpass.write_text('#!/bin/sh\ncase "$1" in\n*Username*) printf "%s\\n" x-access-token;;\n*) printf "%s\\n" "$HYGIENE_TOKEN";;\nesac\n')
+        askpass.write_text(
+            '#!/bin/sh\ncase "$1" in\n*Username*) printf "%s\\n" x-access-token;;\n*) printf "%s\\n" "$HYGIENE_TOKEN";;\nesac\n'
+        )
         askpass.chmod(0o700)
-        env = {key: value for key, value in os.environ.items()
-               if not key.startswith("GIT_") and key not in ("GITHUB_TOKEN", "GH_TOKEN")}
-        env.update({"GIT_ASKPASS": str(askpass), "GIT_TERMINAL_PROMPT": "0",
-                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-                    "HYGIENE_TOKEN": api.token})
-        subprocess.run(["git", "init", "--bare", "--quiet", work], check=True,
-                       env=env, capture_output=True, timeout=30)
-        result = subprocess.run(lease_command(api.repository, name, expected), cwd=work,
-                                env=env, capture_output=True, text=True, timeout=60)
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("GIT_") and key not in ("GITHUB_TOKEN", "GH_TOKEN")
+        }
+        env.update(
+            {
+                "GIT_ASKPASS": str(askpass),
+                "GIT_TERMINAL_PROMPT": "0",
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "HYGIENE_TOKEN": api.token,
+            }
+        )
+        subprocess.run(
+            ["git", "init", "--bare", "--quiet", work],
+            check=True,
+            env=env,
+            capture_output=True,
+            timeout=30,
+        )
+        result = subprocess.run(
+            lease_command(api.repository, name, expected),
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
         # Do not echo transport output; never risk disclosing credentials.
         require(result.returncode == 0, "leased deletion refused; branch preserved")
 
 
-def reconcile(api: Api, control: str, *, apply: bool,
-              now: datetime | None = None,
-              deleter: Callable[[Api, str, str], None] = delete_with_lease) -> list[dict[str, Any]]:
-    now = now or datetime.now(timezone.utc)
+def reconcile(
+    api: Api,
+    control: str,
+    *,
+    apply: bool,
+    now: datetime | None = None,
+    deleter: Callable[[Api, str, str], None] = delete_with_lease,
+) -> list[dict[str, Any]]:
+    now = now or datetime.now(UTC)
     control = sha(control)
     metadata = api.get("")
-    require(metadata.get("full_name") == api.repository and metadata.get("archived") is False,
-            "repository identity or archive state mismatch")
+    require(
+        metadata.get("full_name") == api.repository and metadata.get("archived") is False,
+        "repository identity or archive state mismatch",
+    )
     require(metadata.get("delete_branch_on_merge") is True, "native branch cleanup disabled")
     default = metadata.get("default_branch")
     require(isinstance(default, str) and bool(default), "missing default branch")
@@ -201,14 +269,23 @@ def reconcile(api: Api, control: str, *, apply: bool,
         try:
             safe_branch(name)
             require(name not in references, "branch is still in use")
-            query = urllib.parse.urlencode({"state": "closed", "head": f"{api.repository.split('/')[0]}:{name}",
-                                            "base": default, "sort": "updated", "direction": "desc"})
+            query = urllib.parse.urlencode(
+                {
+                    "state": "closed",
+                    "head": f"{api.repository.split('/')[0]}:{name}",
+                    "base": default,
+                    "sort": "updated",
+                    "direction": "desc",
+                }
+            )
             summaries = api.rows("/pulls?" + query)
             found = None
             for summary in summaries:
                 number = summary.get("number")
-                require(isinstance(number, int) and not isinstance(number, bool) and number > 0,
-                        "invalid PR summary")
+                require(
+                    isinstance(number, int) and not isinstance(number, bool) and number > 0,
+                    "invalid PR summary",
+                )
                 pr = api.get(f"/pulls/{number}")
                 try:
                     found = candidate(pr, branch, api.repository, default, now, references)
@@ -228,8 +305,10 @@ def reconcile(api: Api, control: str, *, apply: bool,
             live_pr = api.get(f"/pulls/{number}")
             live_branch = api.get("/branches/" + urllib.parse.quote(name, safe=""))
             live_refs = open_references(api.rows("/pulls?state=open"), api.repository)
-            require(candidate(live_pr, live_branch, api.repository, default, now, live_refs) == found,
-                    "candidate changed during reconciliation")
+            require(
+                candidate(live_pr, live_branch, api.repository, default, now, live_refs) == found,
+                "candidate changed during reconciliation",
+            )
             require(live_pr["merge_commit_sha"] == pr["merge_commit_sha"], "merge identity changed")
             current_main(api, default, control)
             deleter(api, name, head)
@@ -251,7 +330,7 @@ def main() -> int:
     document = json.dumps({"repository": repository, "receipts": receipts}, indent=2)
     print(document)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+        with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as handle:
             handle.write("## Merged Dependabot branch hygiene\n```json\n" + document + "\n```\n")
     return 0
 

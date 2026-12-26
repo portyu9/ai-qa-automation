@@ -49,7 +49,9 @@ def test_cleanup_policy_and_real_ref_race() -> None:
         ".github/scripts/merged_branch_hygiene_selfcheck.py",
     ],
 )
-def test_cleanup_authority_rejects_changed_or_symlinked_bytes(tmp_path: Path, relative: str) -> None:
+def test_cleanup_authority_rejects_changed_or_symlinked_bytes(
+    tmp_path: Path, relative: str
+) -> None:
     contract = load_module("hygiene_ci_contract", ROOT / "scripts/verify_ci_contract.py")
     for directory in (".github/scripts", ".github/workflows"):
         (tmp_path / directory).mkdir(parents=True)
