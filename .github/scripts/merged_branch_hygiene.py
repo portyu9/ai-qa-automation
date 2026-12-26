@@ -234,7 +234,10 @@ def delete_with_lease(api: Api, name: str, expected: str) -> None:
             timeout=60,
         )
         # Do not echo transport output; never risk disclosing credentials.
-        require(result.returncode == 0, "leased deletion refused; branch preserved")
+        if result.returncode != 0:
+            raise RuntimeError(
+                "leased deletion failed; branch preserved; inspect permissions or ref race"
+            )
 
 
 def reconcile(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -72,3 +73,26 @@ def test_cleanup_authority_rejects_changed_or_symlinked_bytes(
     subject.symlink_to(ROOT / relative)
     with pytest.raises(ValueError, match="symlink"):
         contract._verify_merged_branch_hygiene(tmp_path)
+
+
+def test_cleanup_transport_failure_is_not_a_green_policy_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controller = load_module(
+        "hygiene_transport_controller", ROOT / ".github/scripts/merged_branch_hygiene.py"
+    )
+    calls = []
+
+    def fail_push(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0 if args[1] == "init" else 1)
+
+    monkeypatch.setattr(controller.subprocess, "run", fail_push)
+    with pytest.raises(RuntimeError, match="leased deletion failed"):
+        controller.delete_with_lease(
+            controller.Api("fixture/qa", "fixture"),
+            "dependabot/github_actions/test",
+            "a" * 40,
+        )
+    assert len(calls) == 2
+    assert "--force-with-lease=refs/heads/dependabot/github_actions/test:" + "a" * 40 in calls[-1]

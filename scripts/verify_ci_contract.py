@@ -53,7 +53,7 @@ _HYGIENE_WORKFLOW_STRUCTURES = {
     "merged-branch-hygiene-pr.yml": "a2811554467c0f66886ff2fa45192079d8216802",  # pragma: allowlist secret — public workflow structure hash
 }
 _HYGIENE_SCRIPT_BLOBS = {
-    "merged_branch_hygiene.py": "416f6bff809288a22fdb44fc78839649f640cf4d",  # pragma: allowlist secret
+    "merged_branch_hygiene.py": "55e66252345e5483c89443cfa5243b0ddc05ec83",  # pragma: allowlist secret
     "merged_branch_hygiene_selfcheck.py": "14eb85ae26ce608dbb643241f5e56a5b99d3a5a3",  # pragma: allowlist secret
 }
 _accepted.EXPECTED_WORKFLOW_NAMES = _accepted.EXPECTED_WORKFLOW_NAMES | set(
