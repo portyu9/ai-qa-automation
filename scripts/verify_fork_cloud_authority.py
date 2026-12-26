@@ -20,6 +20,8 @@ EXPECTED_WORKFLOW_NAMES = {
     "dependency-governance.yml",
     "dependency-trusted-merge.yml",
     "manual-validation.yml",
+    "merged-branch-hygiene-pr.yml",
+    "merged-branch-hygiene.yml",
     "post-merge-ci.yml",
     "reusable-ci.yml",
     "reusable-codeql.yml",

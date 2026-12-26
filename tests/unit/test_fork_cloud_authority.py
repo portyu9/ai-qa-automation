@@ -56,7 +56,7 @@ def test_autoheal_credentialed_artifact_steps_require_strict_pins() -> None:
         assert len(matches) == 1
         pin = matches[0]
         assert pin.group("action") == action
-        assert pin.group("version").split(".", 1)[0] == major
+        assert pin.group("version").split(".")[0] == major
         source = f"{action}@{pin.group('sha')} # v{pin.group('version')}"
         replacement = [
             f"{action}@mutable-main # v{pin.group('version')}",
@@ -461,6 +461,8 @@ def test_current_repository_has_no_github_actions_aws_authority() -> None:
         "dependency-governance.yml",
         "dependency-trusted-merge.yml",
         "manual-validation.yml",
+        "merged-branch-hygiene-pr.yml",
+        "merged-branch-hygiene.yml",
         "post-merge-ci.yml",
         "protected-security-remediation.yml",
         "protected-maintenance-authorizer.yml",
