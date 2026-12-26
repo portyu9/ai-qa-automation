@@ -20,7 +20,7 @@ HYGIENE = {"merged-branch-hygiene.yml", "merged-branch-hygiene-pr.yml"}
 
 def test_hygiene_is_explicitly_registered_without_unbounding_the_inventory() -> None:
     assert HYGIENE <= EXPECTED_WORKFLOW_NAMES
-    assert MAX_WORKFLOW_ENTRIES == len(EXPECTED_WORKFLOW_NAMES)
+    assert len(EXPECTED_WORKFLOW_NAMES) == MAX_WORKFLOW_ENTRIES
     report = verify_repository(ROOT)
     assert report["workflow_count"] == len(EXPECTED_WORKFLOW_NAMES)
     assert {entry["workflow"] for entry in report["workflows"]} == EXPECTED_WORKFLOW_NAMES
@@ -52,5 +52,5 @@ def test_unreviewed_workflow_remains_rejected(tmp_path: Path, replace_known: boo
     if replace_known:
         (workflows / "merged-branch-hygiene-pr.yml").unlink()
     (workflows / "unreviewed.yml").write_text("name: unreviewed\non: push\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="bounded entry limit|reviewed cloud-authority contract"):
+    with pytest.raises(ValueError, match=r"bounded entry limit|reviewed cloud-authority contract"):
         verify_repository(tmp_path)
