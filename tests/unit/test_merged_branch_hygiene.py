@@ -64,15 +64,16 @@ def test_cleanup_authority_rejects_changed_or_symlinked_bytes(
     ]
     for path in paths:
         shutil.copyfile(ROOT / path, tmp_path / path)
-    assert contract._verify_merged_branch_hygiene(tmp_path)["merge_or_approval_authority"] is False
+    report = contract._verify_merged_branch_hygiene(tmp_path, authority_root=tmp_path)
+    assert report["merge_or_approval_authority"] is False
     subject = tmp_path / relative
     subject.write_text(subject.read_text() + "\n# unreviewed authority mutation\n")
     with pytest.raises(ValueError, match="unreviewed"):
-        contract._verify_merged_branch_hygiene(tmp_path)
+        contract._verify_merged_branch_hygiene(tmp_path, authority_root=tmp_path)
     subject.unlink()
     subject.symlink_to(ROOT / relative)
     with pytest.raises(ValueError, match="symlink"):
-        contract._verify_merged_branch_hygiene(tmp_path)
+        contract._verify_merged_branch_hygiene(tmp_path, authority_root=tmp_path)
 
 
 def test_cleanup_transport_failure_is_not_a_green_policy_hold(
@@ -96,3 +97,11 @@ def test_cleanup_transport_failure_is_not_a_green_policy_hold(
         )
     assert len(calls) == 2
     assert "--force-with-lease=refs/heads/dependabot/github_actions/test:" + "a" * 40 in calls[-1]
+
+
+def test_accepted_semantic_checks_keep_their_mutation_namespace() -> None:
+    contract = load_module("hygiene_namespace_contract", ROOT / "scripts/verify_ci_contract.py")
+    assert contract._verify_security_autoheal_workflow.__globals__ is vars(contract)
+    assert contract._hygiene_accepted_verify.__globals__ is vars(contract)
+    assert contract._trusted_auto._base.MAX_WORKFLOW_ENTRIES == 22
+    assert contract.EXPECTED_WORKFLOW_COUNT == len(contract.EXPECTED_WORKFLOW_NAMES) == 22

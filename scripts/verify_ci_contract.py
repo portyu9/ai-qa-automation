@@ -1,21 +1,18 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import os
 import stat
-import sys
 from pathlib import Path
 from typing import Any
 
-# Preserve the complete accepted 20-workflow verifier byte-for-byte. The sole
-# admission delta is the two exact, separately validated branch-hygiene workflows.
-_ACCEPTED_PATH = Path(__file__).with_name("ci_contract_dependency_lanes.py")
-_ACCEPTED_BLOB = "213823cb0ce3c44c82034a71e560da36814eb348"  # pragma: allowlist secret
+# Preserve all accepted semantic checks and their shared mutation-test namespace.
+_HYGIENE_ACCEPTED_PATH = Path(__file__).with_name("ci_contract_dependency_lanes.py")
+_HYGIENE_ACCEPTED_BLOB = "213823cb0ce3c44c82034a71e560da36814eb348"  # pragma: allowlist secret
 
 
-def _read_reviewed_file(path: Path, *, maximum: int) -> str:
+def _hygiene_read_reviewed_file(path: Path, *, maximum: int) -> str:
     if path.is_symlink():
         raise ValueError(f"reviewed authority must not be a symlink: {path.name}")
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
@@ -32,21 +29,27 @@ def _read_reviewed_file(path: Path, *, maximum: int) -> str:
         os.close(descriptor)
 
 
-def _authority_blob(text: str) -> str:
+def _hygiene_authority_blob(text: str) -> str:
     data = text.encode("utf-8")
     return hashlib.sha1(f"blob {len(data)}\0".encode() + data, usedforsecurity=False).hexdigest()
 
 
-if _authority_blob(_read_reviewed_file(_ACCEPTED_PATH, maximum=256 * 1024)) != _ACCEPTED_BLOB:
+_HYGIENE_ACCEPTED_SOURCE = _hygiene_read_reviewed_file(_HYGIENE_ACCEPTED_PATH, maximum=256 * 1024)
+if _hygiene_authority_blob(_HYGIENE_ACCEPTED_SOURCE) != _HYGIENE_ACCEPTED_BLOB:
     raise ValueError("accepted dependency-lane CI contract differs from reviewed authority")
-_ACCEPTED_SPEC = importlib.util.spec_from_file_location(
-    "aiqa_ci_contract_dependency_lanes", _ACCEPTED_PATH
-)
-if _ACCEPTED_SPEC is None or _ACCEPTED_SPEC.loader is None:
-    raise RuntimeError("unable to load accepted dependency-lane CI contract")
-_accepted = importlib.util.module_from_spec(_ACCEPTED_SPEC)
-sys.modules[_ACCEPTED_SPEC.name] = _accepted
-_ACCEPTED_SPEC.loader.exec_module(_accepted)
+
+# Execute only the already-read, exact Git-blob-verified authority. Sharing this
+# namespace preserves the accepted public/private verifier API: mutation tests
+# deliberately rebind structure hashes to exercise independent semantic checks.
+# A separate imported module would silently disconnect those test mutations.
+_HYGIENE_CALLER_NAME = __name__
+__name__ = "aiqa_ci_contract_dependency_lanes"
+try:
+    exec(compile(_HYGIENE_ACCEPTED_SOURCE, str(_HYGIENE_ACCEPTED_PATH), "exec"), globals())  # nosec B102: exact reviewed Git blob, bounded regular-file read above
+finally:
+    __name__ = _HYGIENE_CALLER_NAME
+_hygiene_accepted_verify = globals()["verify_ci_contract"]
+_trusted_auto = globals()["_trusted_auto"]
 
 _HYGIENE_WORKFLOW_STRUCTURES = {
     "merged-branch-hygiene.yml": "77c9ab312361bfff2cc2705c9c338d7e05fd016a",  # pragma: allowlist secret — public workflow structure hash
@@ -56,28 +59,34 @@ _HYGIENE_SCRIPT_BLOBS = {
     "merged_branch_hygiene.py": "55e66252345e5483c89443cfa5243b0ddc05ec83",  # pragma: allowlist secret
     "merged_branch_hygiene_selfcheck.py": "14eb85ae26ce608dbb643241f5e56a5b99d3a5a3",  # pragma: allowlist secret
 }
-_accepted.EXPECTED_WORKFLOW_NAMES = _accepted.EXPECTED_WORKFLOW_NAMES | set(
+EXPECTED_WORKFLOW_NAMES = set(globals()["EXPECTED_WORKFLOW_NAMES"]) | set(
     _HYGIENE_WORKFLOW_STRUCTURES
 )
-_accepted.EXPECTED_WORKFLOW_COUNT = len(_accepted.EXPECTED_WORKFLOW_NAMES)
-_accepted.MAX_WORKFLOW_ENTRIES = _accepted.EXPECTED_WORKFLOW_COUNT
+EXPECTED_WORKFLOW_COUNT = len(EXPECTED_WORKFLOW_NAMES)
+MAX_WORKFLOW_ENTRIES = EXPECTED_WORKFLOW_COUNT
+# Standalone cloud-authority verification consumes this same bounded reader before
+# verify_ci_contract is called, so initialize its exact inventory at import time.
+_trusted_auto.EXPECTED_WORKFLOW_NAMES = EXPECTED_WORKFLOW_NAMES
+_trusted_auto._base.EXPECTED_WORKFLOW_NAMES = EXPECTED_WORKFLOW_NAMES
+_trusted_auto._base.MAX_WORKFLOW_ENTRIES = EXPECTED_WORKFLOW_COUNT
 
-# Preserve the accepted public/private verifier API used by adversarial tests.
-for _export in dir(_accepted):
-    if not _export.startswith("__"):
-        globals()[_export] = getattr(_accepted, _export)
-del _export
 
-
-def _verify_merged_branch_hygiene(root: Path) -> dict[str, Any]:
-    base = _accepted._trusted_auto._base
+def _verify_merged_branch_hygiene(
+    root: Path, *, authority_root: Path | None = None
+) -> dict[str, Any]:
+    base = _trusted_auto._base
     for name, expected in _HYGIENE_WORKFLOW_STRUCTURES.items():
-        text = _read_reviewed_file(root / ".github" / "workflows" / name, maximum=16 * 1024)
+        text = _hygiene_read_reviewed_file(root / ".github" / "workflows" / name, maximum=16 * 1024)
         if base._workflow_structure_sha1(text) != expected:
             raise ValueError(f"{name}: unreviewed branch-hygiene workflow authority")
+    # Match the accepted verifier: controller authority is anchored to the executing
+    # checkout, not a workflow-only fixture. The override is for focused unit tests.
+    authority = Path(__file__).resolve().parents[1] if authority_root is None else authority_root
     for name, expected in _HYGIENE_SCRIPT_BLOBS.items():
-        text = _read_reviewed_file(root / ".github" / "scripts" / name, maximum=64 * 1024)
-        if _authority_blob(text) != expected:
+        text = _hygiene_read_reviewed_file(
+            authority / ".github" / "scripts" / name, maximum=64 * 1024
+        )
+        if _hygiene_authority_blob(text) != expected:
             raise ValueError(f"{name}: unreviewed branch-hygiene controller authority")
     return {
         "controller": "exact-reviewed-default-branch-controller",
@@ -88,9 +97,7 @@ def _verify_merged_branch_hygiene(root: Path) -> dict[str, Any]:
 
 
 def verify_ci_contract(root: Path) -> dict[str, Any]:
-    # The accepted verifier still enforces exact inventory, global action-pin
-    # consistency, every existing workflow contract and every frozen authority.
-    report = _accepted.verify_ci_contract(root)
+    report = _hygiene_accepted_verify(root)
     report["workflows"]["merged_branch_hygiene"] = _verify_merged_branch_hygiene(root)
     return report
 
