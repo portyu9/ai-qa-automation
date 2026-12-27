@@ -81,7 +81,7 @@ def execute(
         encoding="utf-8",
     )
     (commands / "timeout").write_text(
-        '#!/bin/sh\n'
+        "#!/bin/sh\n"
         'test "$1" = "--signal=TERM" && test "$2" = "--kill-after=2s" '
         '&& test "$3" = "20s" || exit 99\n'
         'shift 3\nexec "$@"\n',
@@ -136,7 +136,9 @@ def test_known_server_failure_retries_identical_get_without_leaking_partial_outp
     tmp_path: Path, code: int
 ) -> None:
     result, calls, sleeps, _ = execute(
-        tmp_path, {MAIN: [failure(code), success({"ok": True})]}, helper_args=[MAIN],
+        tmp_path,
+        {MAIN: [failure(code), success({"ok": True})]},
+        helper_args=[MAIN],
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"ok": True}
@@ -148,7 +150,9 @@ def test_known_server_failure_retries_identical_get_without_leaking_partial_outp
 @pytest.mark.parametrize("code", [301, 400, 401, 403, 404, 409, 422, 429, 501, 505])
 def test_permanent_http_errors_never_retry_or_publish_output(tmp_path: Path, code: int) -> None:
     result, calls, sleeps, _ = execute(
-        tmp_path, {MAIN: [failure(code), success({})]}, helper_args=[MAIN],
+        tmp_path,
+        {MAIN: [failure(code), success({})]},
+        helper_args=[MAIN],
     )
     assert result.returncode != 0
     assert len(calls) == 1 and not sleeps and not result.stdout
@@ -165,12 +169,12 @@ def test_permanent_http_errors_never_retry_or_publish_output(tmp_path: Path, cod
         "context deadline exceeded (Client.Timeout exceeded while awaiting headers)",
     ],
 )
-def test_known_transport_failures_retry_without_policy_replay(
-    tmp_path: Path, message: str
-) -> None:
+def test_known_transport_failures_retry_without_policy_replay(tmp_path: Path, message: str) -> None:
     error = {"status": 1, "err": f'Get "https://api.github.com/{MAIN}": {message}\n'}
     result, calls, sleeps, _ = execute(
-        tmp_path, {MAIN: [error, success({})]}, helper_args=[MAIN],
+        tmp_path,
+        {MAIN: [error, success({})]},
+        helper_args=[MAIN],
     )
     assert result.returncode == 0, result.stderr
     assert len(calls) == 2 and sleeps == ["2"]
@@ -179,7 +183,9 @@ def test_known_transport_failures_retry_without_policy_replay(
 @pytest.mark.parametrize("status", [124, 137])
 def test_deadline_has_bounded_retry(tmp_path: Path, status: int) -> None:
     result, calls, sleeps, _ = execute(
-        tmp_path, {MAIN: [{"status": status}, success({})]}, helper_args=[MAIN],
+        tmp_path,
+        {MAIN: [{"status": status}, success({})]},
+        helper_args=[MAIN],
     )
     assert result.returncode == 0 and len(calls) == 2 and sleeps == ["2"]
 
@@ -197,7 +203,9 @@ def test_deadline_has_bounded_retry(tmp_path: Path, status: int) -> None:
 )
 def test_unknown_or_noncanonical_failure_is_terminal(tmp_path: Path, error: str) -> None:
     result, calls, sleeps, _ = execute(
-        tmp_path, {MAIN: [{"status": 1, "err": error}]}, helper_args=[MAIN],
+        tmp_path,
+        {MAIN: [{"status": 1, "err": error}]},
+        helper_args=[MAIN],
     )
     assert result.returncode != 0 and len(calls) == 1 and not sleeps and not result.stdout
 
@@ -241,7 +249,9 @@ def test_zero_exit_without_complete_200_headers_is_not_success(
     tmp_path: Path, response: str
 ) -> None:
     result, calls, sleeps, _ = execute(
-        tmp_path, {MAIN: [{"status": 0, "out": response}]}, helper_args=[MAIN],
+        tmp_path,
+        {MAIN: [{"status": 0, "out": response}]},
+        helper_args=[MAIN],
     )
     assert result.returncode != 0 and len(calls) == 1 and not sleeps and not result.stdout
 
@@ -252,7 +262,9 @@ def test_success_emits_only_body_for_either_header_line_ending(
 ) -> None:
     response = newline.join(["HTTP/1.1 200 OK", "X-RateLimit-Remaining: 10", "", '{"ok":true}'])
     result, calls, sleeps, _ = execute(
-        tmp_path, {MAIN: [{"status": 0, "out": response}]}, helper_args=[MAIN],
+        tmp_path,
+        {MAIN: [{"status": 0, "out": response}]},
+        helper_args=[MAIN],
     )
     assert result.returncode == 0 and len(calls) == 1 and not sleeps
     assert json.loads(result.stdout) == {"ok": True}
@@ -297,9 +309,7 @@ def run_row() -> dict:
 @pytest.mark.parametrize(
     "mode", ["auth", "exhausted", "malformed-json", "foreign-subject", "real-ci-failure"]
 )
-def test_planner_does_not_turn_failure_into_validation_authority(
-    tmp_path: Path, mode: str
-) -> None:
+def test_planner_does_not_turn_failure_into_validation_authority(tmp_path: Path, mode: str) -> None:
     responses = plan_responses()
     if mode == "auth":
         responses[MAIN] = [failure(403)]
