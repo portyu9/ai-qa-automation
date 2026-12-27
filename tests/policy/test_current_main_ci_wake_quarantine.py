@@ -79,7 +79,7 @@ def execute(
     output.write_text("", encoding="utf-8")
     config = tmp_path / "responses.json"
     responses = {
-        f"repos/{REPO}/branches/main": SHA,
+        f"repos/{REPO}/branches/main": {"commit": {"sha": SHA}},
         f"repos/{REPO}/actions/workflows/ci.yml/runs?head_sha={SHA}&per_page=100": {
             "total_count": len(native or []),
             "workflow_runs": native or [],
@@ -100,13 +100,14 @@ def execute(
     binary.mkdir()
     gh = binary / "gh"
     gh.write_text(
-        "#!" + sys.executable + "\n"
+        "#!" + sys.executable + " -S\n"
         "import json, os, sys\n"
-        "assert sys.argv[1] == 'api', 'only read-only gh api is permitted'\n"
+        "assert sys.argv[1:7] == ['api', '--hostname', 'github.com', '--method', 'GET', '--include']\n"
+        "assert len(sys.argv) == 8, 'only one reviewed GET route is permitted'\n"
         "data = json.load(open(os.environ['FAKE_GH_RESPONSES']))\n"
-        "assert sys.argv[2] in data, 'unexpected API route: ' + sys.argv[2]\n"
-        "result = data[sys.argv[2]]\n"
-        "print(result if isinstance(result, str) else json.dumps(result))\n",
+        "assert sys.argv[7] in data, 'unexpected API route: ' + sys.argv[7]\n"
+        "print('HTTP/2.0 200 OK\\r\\nContent-Type: application/json\\r\\n\\r\\n', end='')\n"
+        "print(json.dumps(data[sys.argv[7]]))\n",
         encoding="utf-8",
     )
     gh.chmod(0o755)
