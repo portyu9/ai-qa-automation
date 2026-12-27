@@ -78,7 +78,9 @@ def validate(source: str) -> None:
     assert source.count("      security-events: write") == 1
     assert source.count("      actions: read") == 2
     assert source.count("cron:") == 1
-    assert source.count('live_main="$(gh api') == 1
+    assert source.count('live_main_json="$(gh_read') == 1
+    assert source.count('live_main="$(jq -er .commit.sha') == 1
+    assert source.count("gh api --hostname github.com --method GET --include") == 1
     assert source.count("run_validation=true") == 1
     for forbidden in (
         "/dispatches",

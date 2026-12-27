@@ -52,11 +52,60 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Retry transport only. JSON/policy failures remain terminal outside this helper.
+          gh_read() (
+            set -euo pipefail
+            test "$#" -eq 1
+            [[ "$GITHUB_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+            endpoint="$1"
+            prefix="repos/${GITHUB_REPOSITORY}/"
+            [[ "$endpoint" == "$prefix"* ]]
+            route="${endpoint#"$prefix"}"
+            [[ "$route" =~ ^(branches/main|actions/runs/[1-9][0-9]*(/jobs\?per_page=100)?|actions/workflows/(ci|current-main-ci-wake)\.yml/runs\?head_sha=[0-9a-f]{40}\&per_page=100)$ ]]
+            umask 077
+            scratch="$(mktemp -d)"
+            trap 'rm -rf -- "$scratch"' EXIT
+            # Bound both captured streams even if a remote response misbehaves.
+            ulimit -f 16384
+            for attempt in 1 2 3; do
+              status=0
+              LC_ALL=C GH_DEBUG= GH_FORCE_TTY= timeout --signal=TERM --kill-after=2s 20s \
+                gh api --hostname github.com --method GET --include "$endpoint" \
+                > "$scratch/response" 2> "$scratch/error" || status=$?
+              header=""
+              IFS= read -r header < "$scratch/response" || true
+              header="${header%$'\r'}"
+              if [ "$status" -eq 0 ]; then
+                [[ "$header" =~ ^HTTP/[0-9.]+\ 200(\ .*)?$ ]]
+                grep -qE $'^\r?$' "$scratch/response"
+                sed '1,/^\r\{0,1\}$/d' "$scratch/response"
+                exit 0
+              fi
+              transient=false
+              if [[ "$header" =~ ^HTTP/[0-9.]+\ [1-4][0-9]{2}(\ .*)?$ ]] && ! [[ "$header" =~ ^HTTP/[0-9.]+\ 200(\ .*)?$ ]]; then
+                transient=false
+              elif [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+                transient=true
+              elif [[ "$header" =~ ^HTTP/[0-9.]+\ (500|502|503|504)(\ .*)?$ ]]; then
+                transient=true
+              elif [ ! -s "$scratch/response" ] && grep -Eq \
+                '^Get "https://api\.github\.com/[^" ]+": (.*: )?(i/o timeout|connection timed out|connection reset by peer|unexpected EOF|net/http: TLS handshake timeout|context deadline exceeded)( \(Client\.Timeout exceeded while awaiting headers\))?$' \
+                "$scratch/error"; then
+                transient=true
+              fi
+              if [ "$transient" != true ] || [ "$attempt" -eq 3 ]; then
+                echo "::error::GitHub metadata GET failed; no policy decision or validation success was produced." >&2
+                exit 1
+              fi
+              echo "Transient GitHub metadata GET failure; bounded retry $attempt/2." >&2
+              sleep "$((attempt * 2))"
+            done
+          )
           case "$GITHUB_EVENT_NAME" in
             schedule|workflow_dispatch) ;;
             workflow_run)
               [[ "$WAKE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
-              wake_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${WAKE_RUN_ID}")"
+              wake_json="$(gh_read "repos/${GITHUB_REPOSITORY}/actions/runs/${WAKE_RUN_ID}")"
               now_utc="$(date -u +%s)"
               jq -e \
                 --arg repo "$GITHUB_REPOSITORY" \
@@ -84,13 +133,14 @@ jobs:
           test "$GITHUB_REF" = "refs/heads/main"
           test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/current-main-ci-wake.yml@refs/heads/main"
           [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
-          live_main="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha)"
+          live_main_json="$(gh_read "repos/${GITHUB_REPOSITORY}/branches/main")"
+          live_main="$(jq -er .commit.sha <<< "$live_main_json")"
           if [ "$live_main" != "$EXPECTED_SHA" ]; then
             echo "Current main advanced; skip stale wake."
             echo "run_validation=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          ci="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${EXPECTED_SHA}&per_page=100")"
+          ci="$(gh_read "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${EXPECTED_SHA}&per_page=100")"
           now="$(date -u +%s)"
           jq -e --arg repo "$GITHUB_REPOSITORY" --arg sha "$EXPECTED_SHA" '
             (.total_count | type == "number" and . >= 0 and . <= 100) and
@@ -134,7 +184,7 @@ jobs:
             exit 1
           fi
 
-          recovery="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/current-main-ci-wake.yml/runs?head_sha=${EXPECTED_SHA}&per_page=100")"
+          recovery="$(gh_read "repos/${GITHUB_REPOSITORY}/actions/workflows/current-main-ci-wake.yml/runs?head_sha=${EXPECTED_SHA}&per_page=100")"
           jq -e --arg sha "$EXPECTED_SHA" --arg repo "$GITHUB_REPOSITORY" '
             (.workflow_runs | type == "array") and
             all(.workflow_runs[];
@@ -153,7 +203,7 @@ jobs:
                      ((.created_at | fromdateiso8601) >= ($now - 86400))) |
               .id] | .[:10] | .[]
           ' <<< "$recovery"); do
-            prior_jobs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${prior_run}/jobs?per_page=100")"
+            prior_jobs="$(gh_read "repos/${GITHUB_REPOSITORY}/actions/runs/${prior_run}/jobs?per_page=100")"
             if jq -e '
               (.jobs | type == "array") and
               (.total_count == (.jobs | length)) and
@@ -177,7 +227,7 @@ jobs:
                    ((.created_at | fromdateiso8601) >= ($now - 14400))) |
             .id
           ' <<< "$recovery"); do
-            failure_jobs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${prior_run}/jobs?per_page=100")"
+            failure_jobs="$(gh_read "repos/${GITHUB_REPOSITORY}/actions/runs/${prior_run}/jobs?per_page=100")"
             # Unavailable, truncated or malformed jobs are not evidence that
             # validation never ran. Fail closed before classification.
             jq -e '

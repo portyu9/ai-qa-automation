@@ -75,6 +75,10 @@ _trusted_auto._base.MAX_WORKFLOW_ENTRIES = EXPECTED_WORKFLOW_COUNT
 EXPECTED_PROTECTED_MAINTENANCE_SCRIPT_BLOB_SHA = "3f9d1cb973fd65adb5d3138a75dbc220a5a31d82"  # pragma: allowlist secret — reviewed owner authorizer Git blob
 
 
+# Retry only bounded idempotent metadata reads; all subject and failure gates remain.
+EXPECTED_CURRENT_MAIN_CI_WAKE_WORKFLOW_BLOB_SHA = "395ec857ceebbbdeef43c862f876b4c0d3011aac"  # pragma: allowlist secret — reviewed wake workflow Git blob
+
+
 def _verify_merged_branch_hygiene(
     root: Path, *, authority_root: Path | None = None
 ) -> dict[str, Any]:
