@@ -72,9 +72,7 @@ _trusted_auto._base.MAX_WORKFLOW_ENTRIES = EXPECTED_WORKFLOW_COUNT
 
 # #525: bind the reviewed first-attempt jobs-envelope repair while preserving
 # the exact frozen dependency-lane verifier and all independent semantic checks.
-EXPECTED_PROTECTED_MAINTENANCE_SCRIPT_BLOB_SHA = (
-    "3f9d1cb973fd65adb5d3138a75dbc220a5a31d82"  # pragma: allowlist secret — reviewed owner authorizer Git blob
-)
+EXPECTED_PROTECTED_MAINTENANCE_SCRIPT_BLOB_SHA = "3f9d1cb973fd65adb5d3138a75dbc220a5a31d82"  # pragma: allowlist secret — reviewed owner authorizer Git blob
 
 
 def _verify_merged_branch_hygiene(
