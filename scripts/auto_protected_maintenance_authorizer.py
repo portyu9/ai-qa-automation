@@ -66,6 +66,52 @@ OWNER_WAKE_WORKFLOWS = {
 }
 
 
+def read_failed_gate_jobs(api: GitHubAPI, run_id: int) -> list[dict[str, Any]]:
+    """Read one complete bounded snapshot bound to the admitted first attempt.
+
+    GitHub's jobs endpoint is an object with total_count and jobs. The shared
+    collection reader intentionally supports only checks and workflow runs;
+    keep this response contract scoped to the already-verified failed run.
+    The attempt-specific route cannot substitute jobs from a later rerun.
+    """
+    if type(run_id) is not int or run_id < 1:
+        raise ValueError("failed trusted wake run identity is invalid")
+    payload = _require_dict(
+        api.get(
+            f"/repos/{EXPECTED_REPOSITORY}/actions/runs/{run_id}/attempts/1/jobs"
+            "?per_page=100&page=1"
+        ),
+        label="failed trusted wake jobs response",
+    )
+    total, jobs = payload.get("total_count"), payload.get("jobs")
+    if (
+        type(total) is not int
+        or not 0 <= total < 100
+        or not isinstance(jobs, list)
+        or len(jobs) != total
+    ):
+        raise ValueError("failed trusted wake jobs snapshot is incomplete or unbounded")
+    seen: set[int] = set()
+    for raw in jobs:
+        job = _require_dict(raw, label="failed trusted wake job")
+        identity = job.get("id")
+        if (
+            type(identity) is not int
+            or identity < 1
+            or identity in seen
+            or type(job.get("run_id")) is not int
+            or job["run_id"] != run_id
+            or not isinstance(job.get("name"), str)
+            or not job["name"]
+            or job.get("status") != "completed"
+            or not isinstance(job.get("conclusion"), str)
+            or not job["conclusion"]
+        ):
+            raise ValueError("failed trusted wake job identity or terminal state is invalid")
+        seen.add(identity)
+    return jobs
+
+
 def require_verified_owner_wake(api: GitHubAPI) -> str:
     """Only native owner-PR success or exact validated trusted failure can trigger reissue."""
     if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
@@ -132,10 +178,7 @@ def require_verified_owner_wake(api: GitHubAPI) -> str:
         or live.get("head_sha") != os.environ.get("GITHUB_SHA")
     ):
         raise ValueError("owner wake is not an exact native successful PR workflow")
-    jobs = api.list_all(
-        f"/repos/{EXPECTED_REPOSITORY}/actions/runs/{run_id}/jobs?per_page=100",
-        max_pages=1,
-    )
+    jobs = read_failed_gate_jobs(api, run_id)
     required = {
         "Automatic Trusted Admission": "success",
         "Exact Subject + Protected Authority Guard": "success",

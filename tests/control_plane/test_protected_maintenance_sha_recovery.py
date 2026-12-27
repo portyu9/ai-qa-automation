@@ -162,12 +162,15 @@ def trusted_run() -> dict:
 
 def trusted_jobs() -> list[dict]:
     return [
-        {"name": name, "status": "completed", "conclusion": conclusion}
-        for name, conclusion in (
-            ("Automatic Trusted Admission", "success"),
-            ("Exact Subject + Protected Authority Guard", "success"),
-            ("Automatic Trusted Validation Aggregate", "success"),
-            ("Automatic Trusted PR Gate Reporter", "failure"),
+        {"id": index, "run_id": 817, "name": name, "status": "completed", "conclusion": conclusion}
+        for index, (name, conclusion) in enumerate(
+            (
+                ("Automatic Trusted Admission", "success"),
+                ("Exact Subject + Protected Authority Guard", "success"),
+                ("Automatic Trusted Validation Aggregate", "success"),
+                ("Automatic Trusted PR Gate Reporter", "failure"),
+            ),
+            start=1,
         )
     ]
 
@@ -178,13 +181,13 @@ class WakeAPI:
         self.jobs = trusted_jobs()
 
     def get(self, path: str) -> dict:
+        if path == f"/repos/{REPO}/actions/runs/817/attempts/1/jobs?per_page=100&page=1":
+            return {"total_count": len(self.jobs), "jobs": self.jobs}
         assert path == f"/repos/{REPO}/actions/runs/817"
         return self.live
 
     def list_all(self, path: str, *, max_pages: int = 1) -> list[dict]:
-        assert path == f"/repos/{REPO}/actions/runs/817/jobs?per_page=100"
-        assert max_pages == 1
-        return self.jobs
+        raise AssertionError("job response must never use the incompatible collection reader")
 
 
 def wake_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
@@ -243,7 +246,7 @@ def test_trusted_failure_wake_rejects_missing_or_wrong_terminal_job(
     api.jobs[job]["conclusion"] = "cancelled"
     with pytest.raises(ValueError, match="lacks exact terminal validation evidence"):
         owner.require_verified_owner_wake(api)
-    api.jobs = [*trusted_jobs(), trusted_jobs()[job]]
+    api.jobs = [*trusted_jobs(), {**trusted_jobs()[job], "id": 99}]
     with pytest.raises(ValueError, match="lacks exact terminal validation evidence"):
         owner.require_verified_owner_wake(api)
 
