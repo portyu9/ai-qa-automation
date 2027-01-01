@@ -5,6 +5,7 @@ import argparse
 import base64
 import binascii
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -407,6 +408,12 @@ class GitHubApi:
                     time.sleep(TRANSIENT_GET_DELAY_SECONDS)
                     continue
                 raise AutohealError(f"GitHub API {method} {path} transport failure: {exc}") from exc
+            except http.client.RemoteDisconnected:
+                # getresponse() can fail before urllib wraps the disconnect.
+                # Retry only a bodyless read, within the existing attempt budget.
+                if method != "GET" or data is not None or attempt + 1 >= attempts:
+                    raise
+                time.sleep(TRANSIENT_GET_DELAY_SECONDS)
         if len(raw) > max_bytes:
             raise AutohealError(f"GitHub API {method} {path} exceeded bounded response size")
         if not raw:

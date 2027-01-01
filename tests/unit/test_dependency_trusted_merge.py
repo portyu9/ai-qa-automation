@@ -292,3 +292,105 @@ def test_target_output_is_closed_and_uses_inherited_descriptor(
         monkeypatch.setattr(merge, "TARGET_OUTPUT_FD", handle.fileno())
         merge._publish_target(lane=merge.LANE_PROMOTION, pr_number=314)
     assert output.read_text(encoding="utf-8") == "lane=dependency-promotion\npr_number=314\n"
+
+
+class ResolverApi(Api):
+    def __init__(self) -> None:
+        super().__init__([_action_pr()])
+        self.live = "e" * 40
+        self.comparison: dict[str, Any] = {
+            "status": "ahead",
+            "base_commit": {"sha": BASE},
+            "merge_base_commit": {"sha": BASE},
+            "commits": [{"sha": self.live}],
+        }
+        self.reads: list[str] = []
+
+    def get(self, path: str) -> dict[str, Any]:
+        self.reads.append(path)
+        if path == "/branches/main":
+            return {"commit": {"sha": self.live}}
+        if path == f"/compare/{BASE}...{self.live}":
+            return self.comparison
+        return super().get(path)
+
+    def list_all(self, path: str, *, max_pages: int = 4) -> list[dict[str, Any]]:
+        assert self.live == BASE, "superseded resolver must not inspect candidates"
+        return super().list_all(path, max_pages=max_pages)
+
+
+def _read_only_target(api: ResolverApi, config: dict[str, Any]) -> tuple[str, int | None]:
+    return merge.resolve_trusted_dependency_target(
+        api,
+        config,
+        trusted_run_id=RUN_ID,
+        trusted_run_attempt=RUN_ATTEMPT,
+        read_only_control_sha=BASE,
+    )
+
+
+def test_only_read_only_resolver_retires_verified_ancestor(
+    monkeypatch: pytest.MonkeyPatch, config: dict[str, Any]
+) -> None:
+    monkeypatch.setenv("GOVERNANCE_CONTROL_SHA", BASE)
+    api = ResolverApi()
+    assert _read_only_target(api, config) == (merge.LANE_NONE, None)
+    assert api.reads == [
+        f"/actions/runs/{RUN_ID}",
+        "/branches/main",
+        f"/compare/{BASE}...{api.live}",
+    ]
+    with pytest.raises(merge.GovernanceError, match="stale relative to current main"):
+        merge.resolve_trusted_dependency_target(
+            api, config, trusted_run_id=RUN_ID, trusted_run_attempt=RUN_ATTEMPT
+        )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"status": "diverged"},
+        {"status": "behind"},
+        {"base_commit": {}},
+        {"merge_base_commit": {"sha": ACTION_HEAD}},
+        {"commits": []},
+        {"commits": [{"sha": PROMOTION_HEAD}]},
+    ],
+)
+def test_resolver_rejects_unproven_control_change(
+    monkeypatch: pytest.MonkeyPatch, config: dict[str, Any], change: dict[str, Any]
+) -> None:
+    monkeypatch.setenv("GOVERNANCE_CONTROL_SHA", BASE)
+    api = ResolverApi()
+    api.comparison.update(change)
+    with pytest.raises(merge.GovernanceError, match="cannot prove"):
+        _read_only_target(api, config)
+
+
+def test_stale_resolver_still_authenticates_checkout_and_upstream(
+    monkeypatch: pytest.MonkeyPatch, config: dict[str, Any]
+) -> None:
+    api = ResolverApi()
+    monkeypatch.setenv("GOVERNANCE_CONTROL_SHA", ACTION_HEAD)
+    with pytest.raises(merge.GovernanceError, match="revision differ"):
+        _read_only_target(api, config)
+    assert not api.reads
+    monkeypatch.setenv("GOVERNANCE_CONTROL_SHA", BASE)
+    api.run["head_sha"] = api.live
+    with pytest.raises(merge.GovernanceError, match="not exact dependency authority"):
+        _read_only_target(api, config)
+    assert api.reads == [f"/actions/runs/{RUN_ID}"]
+
+
+def test_current_read_only_resolver_still_requires_subject_evidence(
+    monkeypatch: pytest.MonkeyPatch, config: dict[str, Any]
+) -> None:
+    monkeypatch.setenv("GOVERNANCE_CONTROL_SHA", BASE)
+    api = ResolverApi()
+    api.live = BASE
+    monkeypatch.setattr(
+        merge,
+        "require_action_trusted_gate",
+        lambda *args: {"runId": RUN_ID, "runAttempt": RUN_ATTEMPT},
+    )
+    assert _read_only_target(api, config) == (merge.LANE_ACTIONS, 317)

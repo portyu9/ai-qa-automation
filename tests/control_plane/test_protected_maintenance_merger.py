@@ -75,6 +75,137 @@ def test_merge_requires_exact_main_and_immutable_first_attempt(
         monkeypatch.setenv(key, correct)
 
 
+@pytest.fixture()
+def queued_merger(
+    main_environment: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> SimpleNamespace:
+    old, current = "a" * 40, "c" * 40
+    root = "/repos/portyu9/ai-qa-automation"
+    run = {
+        "id": 919,
+        "workflow_id": merger.TRUSTED_WAKE_WORKFLOW_ID,
+        "name": merger.TRUSTED_WAKE_WORKFLOW_NAME,
+        "path": merger.TRUSTED_WAKE_WORKFLOW_PATH,
+        "event": "workflow_run",
+        "run_attempt": 1,
+        "status": "completed",
+        "conclusion": "success",
+        "head_branch": "main",
+        "head_sha": old,
+        "repository": {"full_name": "portyu9/ai-qa-automation"},
+        "head_repository": {"full_name": "portyu9/ai-qa-automation"},
+    }
+    event = tmp_path / "wake.json"
+    event.write_text(json.dumps({"action": "completed", "workflow_run": run}), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_run")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    comparison = {
+        "status": "behind",
+        "ahead_by": 0,
+        "behind_by": 2,
+        "base_commit": {"sha": current},
+        "merge_base_commit": {"sha": old},
+    }
+    reads: list[str] = []
+    responses = {
+        f"{root}/actions/runs/919": run,
+        f"{root}/git/ref/heads/main": {
+            "ref": "refs/heads/main",
+            "object": {"type": "commit", "sha": current},
+        },
+        f"{root}/compare/{current}...{old}": comparison,
+    }
+
+    def get(path: str) -> dict:
+        reads.append(path)
+        return responses[path]
+
+    monkeypatch.setattr(merger, "GitHubAPI", lambda **_kwargs: SimpleNamespace(get=get))
+    for method in ("merge_once", "reconcile_integrated_owner_branches"):
+        monkeypatch.setattr(merger, method, Mock(side_effect=AssertionError(method)))
+    return SimpleNamespace(
+        event=event, run=run, comparison=comparison, reads=reads, endpoints=list(responses)
+    )
+
+
+@pytest.mark.parametrize("trigger", ["workflow_run", "schedule"])
+def test_superseded_merger_retires_before_inventory_merge_or_cleanup(
+    queued_merger: SimpleNamespace,
+    trigger: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", trigger)
+    merger.main()
+    assert json.loads(capsys.readouterr().out) == {
+        "decision": "no-trusted-protected-maintenance",
+        "disposition": "superseded-main",
+    }
+    expected = queued_merger.endpoints
+    assert queued_merger.reads == (expected if trigger == "workflow_run" else expected[1:])
+
+
+@pytest.mark.parametrize(
+    "drift",
+    [
+        {"status": "diverged"},
+        {"status": "identical"},
+        {"ahead_by": 1},
+        {"ahead_by": False},
+        {"behind_by": 0},
+        {"behind_by": True},
+        {"base_commit": {"sha": "d" * 40}},
+        {"merge_base_commit": {"sha": "d" * 40}},
+        {"merge_base_commit": None},
+    ],
+)
+def test_queued_merger_requires_positive_ancestry(
+    queued_merger: SimpleNamespace, drift: dict
+) -> None:
+    queued_merger.comparison.update(drift)
+    with pytest.raises(ValueError, match="cannot prove"):
+        merger.main()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("GITHUB_RUN_ATTEMPT", "2"),
+        ("GITHUB_WORKFLOW_REF", "untrusted"),
+        ("GITHUB_REF", "refs/heads/release"),
+        ("GITHUB_EVENT_NAME", "workflow_dispatch"),
+        ("GITHUB_REPOSITORY", "other/fork"),
+        ("GITHUB_API_URL", "https://invalid.example"),
+        ("GITHUB_SHA", "invalid"),
+    ],
+)
+def test_queued_merger_requires_exact_controller(
+    queued_merger: SimpleNamespace, key: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(key, value)
+    with pytest.raises(ValueError):
+        merger.main()
+    assert queued_merger.reads == []
+
+
+@pytest.mark.parametrize("source", ["event", "live"])
+@pytest.mark.parametrize(
+    "drift",
+    [{"run_attempt": 2}, {"run_attempt": True}, {"head_sha": "c" * 40}, {"workflow_id": 50}],
+)
+def test_queued_merger_requires_first_attempt_wake_at_checkout(
+    queued_merger: SimpleNamespace, source: str, drift: dict
+) -> None:
+    if source == "event":
+        event = {"action": "completed", "workflow_run": {**queued_merger.run, **drift}}
+        queued_merger.event.write_text(json.dumps(event), encoding="utf-8")
+    else:
+        queued_merger.run.update(drift)
+    with pytest.raises(ValueError):
+        merger.main()
+    assert queued_merger.reads == queued_merger.endpoints[:1]
+
+
 def test_exact_owner_veto_blocks_merge_without_changes_requested_bypass() -> None:
     head = "b" * 40
     user = {"login": "portyu9", "id": 35150859}
@@ -274,6 +405,7 @@ def test_merger_event_wake_cannot_replace_app_gate(
         "workflow_run": {
             "id": 919,
             "workflow_id": merger.TRUSTED_WAKE_WORKFLOW_ID,
+            "run_attempt": 1,
             "head_sha": "a" * 40,
         },
     }
@@ -341,6 +473,7 @@ def test_merger_accepts_owner_comment_trusted_run_as_liveness_only(
                 "workflow_run": {
                     "id": 919,
                     "workflow_id": merger.TRUSTED_WAKE_WORKFLOW_ID,
+                    "run_attempt": 1,
                     "head_sha": "a" * 40,
                 },
             }

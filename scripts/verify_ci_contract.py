@@ -76,7 +76,7 @@ EXPECTED_PROTECTED_MAINTENANCE_SCRIPT_BLOB_SHA = "3f9d1cb973fd65adb5d3138a75dbc2
 
 
 # #531: preserve owner scheduling for the CI wake and merged-branch hygiene.
-EXPECTED_PROTECTED_MAINTENANCE_MERGER_BLOB_SHA = "1dc11d907dbf114af682d1ea992c8790c90bc932"  # pragma: allowlist secret — reviewed protected merger Git blob
+EXPECTED_PROTECTED_MAINTENANCE_MERGER_BLOB_SHA = "6bc6f2096b6822b1bc6558fe0c806edbddb3e874"  # pragma: allowlist secret — reviewed protected merger Git blob
 
 
 # Retry only bounded idempotent metadata reads; all subject and failure gates remain.
