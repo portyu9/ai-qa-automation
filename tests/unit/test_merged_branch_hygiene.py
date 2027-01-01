@@ -76,6 +76,19 @@ def test_cleanup_authority_rejects_changed_or_symlinked_bytes(
         contract._verify_merged_branch_hygiene(tmp_path, authority_root=tmp_path)
 
 
+def test_hygiene_schedule_is_reviewed_and_cannot_revert_silently(tmp_path: Path) -> None:
+    contract = load_module("hygiene_schedule_contract", ROOT / "scripts/verify_ci_contract.py")
+    workflows = tmp_path / ".github/workflows"
+    workflows.mkdir(parents=True)
+    workflow = workflows / "merged-branch-hygiene.yml"
+    source = (ROOT / ".github/workflows" / workflow.name).read_text(encoding="utf-8")
+    assert source.count("cron:") == 1
+    assert "    - cron: '44 */6 * * *'" in source
+    workflow.write_text(source.replace("44 */6 * * *", "43 */6 * * *"), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"merged-branch-hygiene\.yml: unreviewed"):
+        contract._verify_merged_branch_hygiene(tmp_path)
+
+
 def test_cleanup_transport_failure_is_not_a_green_policy_hold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
