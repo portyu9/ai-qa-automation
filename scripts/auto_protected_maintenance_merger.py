@@ -238,11 +238,15 @@ def _is_waiting_unapproved_owner_pr(api: GitHubAPI, summary: dict[str, Any], mai
     return True
 
 
-OWNER_SCHEDULE_PATH = "workflows/current-main-ci-wake.yml"
+# A token merge of these schedules can bind the native cron to github-actions[bot].
+OWNER_SCHEDULE_PATHS = (
+    "workflows/current-main-ci-wake.yml",
+    "workflows/merged-branch-hygiene.yml",
+)
 
 
-def _owner_schedule_blob(api: GitHubAPI, github_tree_oid: str) -> str:
-    """Read the exact wake blob from an already authenticated .github tree."""
+def _owner_schedule_blobs(api: GitHubAPI, github_tree_oid: str) -> dict[str, str]:
+    """Read both exact workflow identities from one authenticated .github tree."""
     oid = _require_sha(github_tree_oid, label="owner schedule parent tree")
     tree = _require_dict(
         api.get(f"/repos/{EXPECTED_REPOSITORY}/git/trees/{oid}?recursive=1"),
@@ -253,14 +257,21 @@ def _owner_schedule_blob(api: GitHubAPI, github_tree_oid: str) -> str:
     entries = tree.get("tree")
     if not isinstance(entries, list) or any(not isinstance(row, dict) for row in entries):
         raise ValueError("owner schedule tree entries are malformed")
-    matches = [row for row in entries if row.get("path") == OWNER_SCHEDULE_PATH]
-    if len(matches) != 1 or matches[0].get("type") != "blob" or matches[0].get("mode") != "100644":
-        raise ValueError("owner schedule must be exactly one regular workflow blob")
-    return _require_sha(matches[0].get("sha"), label="owner schedule workflow blob")
+    blobs: dict[str, str] = {}
+    for path in OWNER_SCHEDULE_PATHS:
+        matches = [row for row in entries if row.get("path") == path]
+        if (
+            len(matches) != 1
+            or matches[0].get("type") != "blob"
+            or matches[0].get("mode") != "100644"
+        ):
+            raise ValueError(f"owner schedule must be exactly one regular workflow blob: {path}")
+        blobs[path] = _require_sha(matches[0].get("sha"), label="owner schedule workflow blob")
+    return blobs
 
 
 def requires_owner_schedule_merge(api: GitHubAPI, admission: Any) -> bool:
-    """Reserve changes to the owner-bound wake for a normal owner merge.
+    """Reserve changes to either owner-bound schedule for a normal owner merge.
 
     Compare immutable prospective-merge and base tree objects, not a PR title,
     diff excerpt or mutable branch. Other .github changes retain automation.
@@ -271,7 +282,7 @@ def requires_owner_schedule_merge(api: GitHubAPI, admission: Any) -> bool:
     if len(changes) != 1:
         raise ValueError("owner schedule has ambiguous protected parent trees")
     change = changes[0]
-    return _owner_schedule_blob(api, change.get("base_oid")) != _owner_schedule_blob(
+    return _owner_schedule_blobs(api, change.get("base_oid")) != _owner_schedule_blobs(
         api, change.get("subject_oid")
     )
 

@@ -75,6 +75,10 @@ _trusted_auto._base.MAX_WORKFLOW_ENTRIES = EXPECTED_WORKFLOW_COUNT
 EXPECTED_PROTECTED_MAINTENANCE_SCRIPT_BLOB_SHA = "3f9d1cb973fd65adb5d3138a75dbc220a5a31d82"  # pragma: allowlist secret — reviewed owner authorizer Git blob
 
 
+# #531: preserve owner scheduling for the CI wake and merged-branch hygiene.
+EXPECTED_PROTECTED_MAINTENANCE_MERGER_BLOB_SHA = "1dc11d907dbf114af682d1ea992c8790c90bc932"  # pragma: allowlist secret — reviewed protected merger Git blob
+
+
 # Retry only bounded idempotent metadata reads; all subject and failure gates remain.
 EXPECTED_CURRENT_MAIN_CI_WAKE_WORKFLOW_BLOB_SHA = "395ec857ceebbbdeef43c862f876b4c0d3011aac"  # pragma: allowlist secret — reviewed wake workflow Git blob
 
