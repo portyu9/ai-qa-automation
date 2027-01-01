@@ -10,8 +10,10 @@ from dependency_governance import (
     BOT_LOGIN,
     BOT_USER_ID,
     DEPENDABOT_ACTION_REF,
+    GOVERNANCE_CONTROL_SHA_ENV,
     GitHubApi,
     GovernanceError,
+    _live_main_sha,
     load_config,
     require_current_control_revision,
     require_sha,
@@ -117,16 +119,42 @@ def resolve_trusted_dependency_target(
     *,
     trusted_run_id: int,
     trusted_run_attempt: int,
+    read_only_control_sha: str | None = None,
 ) -> tuple[str, int | None]:
     if config.get("repository") != EXPECTED_REPOSITORY or config.get("baseBranch") != "main":
         raise GovernanceError("trusted dependency merge config identity drifted")
-    control_sha = require_current_control_revision(api, config)
+    if read_only_control_sha is None:
+        # Approval callers must still fail on any control revision change.
+        control_sha = require_current_control_revision(api, config)
+    else:
+        control_sha = require_sha(read_only_control_sha, "resolver checkout SHA")
+        if control_sha != os.environ.get(GOVERNANCE_CONTROL_SHA_ENV):
+            raise GovernanceError("resolver checkout and governance control revision differ")
     _require_upstream_trusted_run(
         api,
         run_id=trusted_run_id,
         run_attempt=trusted_run_attempt,
         control_sha=control_sha,
     )
+    if read_only_control_sha is not None:
+        live = _live_main_sha(api, config)
+        if live != control_sha:
+            # A concurrent maintenance merge can overtake this read-only wake.
+            # Only a proven descendant can retire it, with no review or merge target.
+            comparison = api.get(f"/compare/{control_sha}...{live}")
+            commits = comparison.get("commits") if isinstance(comparison, dict) else None
+            if (
+                not isinstance(commits, list)
+                or not commits
+                or comparison.get("status") != "ahead"
+                or (comparison.get("base_commit") or {}).get("sha") != control_sha
+                or (comparison.get("merge_base_commit") or {}).get("sha") != control_sha
+                or not isinstance(commits[-1], dict)
+                or commits[-1].get("sha") != live
+            ):
+                raise GovernanceError("cannot prove that main superseded the trusted resolver")
+            print(f"Trusted dependency resolver at {control_sha} superseded by main {live}")
+            return LANE_NONE, None
     rows = api.list_all("/pulls?state=open&base=main&sort=created&direction=asc", max_pages=4)
     if len(rows) >= MAX_OPEN_PULL_REQUESTS:
         raise GovernanceError("trusted dependency target discovery reached its bounded limit")
@@ -212,6 +240,7 @@ def main() -> None:
         config,
         trusted_run_id=args.trusted_run_id,
         trusted_run_attempt=args.trusted_run_attempt,
+        read_only_control_sha=os.environ.get("GITHUB_SHA", ""),
     )
     _publish_target(lane=lane, pr_number=pr_number)
 

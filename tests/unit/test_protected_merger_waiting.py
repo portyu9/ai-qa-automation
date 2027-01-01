@@ -90,6 +90,7 @@ class ReadOnlyApi:
 
 @pytest.fixture(autouse=True)
 def _trusted_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_SHA", BASE)
     monkeypatch.setattr(merger, "_current_main", lambda _api: BASE)
     monkeypatch.setattr(merger, "require_execution_context", lambda _sha: None)
     monkeypatch.setattr(merger, "require_verified_merger_wake", lambda _api, _sha: None)

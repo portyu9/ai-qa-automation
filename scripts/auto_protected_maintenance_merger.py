@@ -37,7 +37,7 @@ from auto_trusted_preflight import (
     _require_sha,
     _resolve_subject,
 )
-from merged_owner_branch_reconciliation import reconcile_integrated_owner_branches
+from merged_owner_branch_reconciliation import fully_integrated, reconcile_integrated_owner_branches
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".github" / "scripts"))
 from trusted_status import TrustedStatusError, require_automatic_trusted_gate
@@ -121,7 +121,8 @@ def require_verified_merger_wake(api: GitHubAPI, main_sha: str) -> None:
         or live.get("name") != TRUSTED_WAKE_WORKFLOW_NAME
         or live.get("path") != TRUSTED_WAKE_WORKFLOW_PATH
         or live.get("event") not in {"workflow_run", "schedule", "issue_comment"}
-        or live.get("run_attempt") != 1
+        or _require_positive_int(live.get("run_attempt"), label="trusted gate attempt") != 1
+        or _require_positive_int(wake.get("run_attempt"), label="wake event attempt") != 1
         or live.get("status") != "completed"
         or live.get("conclusion") != "success"
         or live.get("head_branch") != EXPECTED_DEFAULT_BRANCH
@@ -288,9 +289,21 @@ def requires_owner_schedule_merge(api: GitHubAPI, admission: Any) -> bool:
 
 
 def qualify(api: GitHubAPI) -> dict[str, Any] | None:
+    control_sha = _require_sha(os.environ.get("GITHUB_SHA"), label="merger checkout SHA")
+    require_execution_context(control_sha)
+    require_verified_merger_wake(api, control_sha)
     main_sha = _require_sha(_current_main(api), label="current main SHA")
-    require_execution_context(main_sha)
-    require_verified_merger_wake(api, main_sha)
+    if main_sha != control_sha:
+        # A queued wake may outlive its accepted main. Prove strict ancestry
+        # before retiring it without candidate discovery or write authority.
+        comparison = api.get(f"/repos/{EXPECTED_REPOSITORY}/compare/{main_sha}...{control_sha}")
+        if (
+            not fully_integrated(comparison, main_sha=main_sha, subject_sha=control_sha)
+            or comparison["status"] != "behind"
+            or comparison["behind_by"] < 1
+        ):
+            raise ValueError("cannot prove that main superseded the protected merger")
+        return {"superseded_main": True}
     rows = api.list_all(
         f"/repos/{EXPECTED_REPOSITORY}/pulls?state=open&base=main",
         max_pages=1,
@@ -393,6 +406,11 @@ def reconcile(api: GitHubAPI, token: str) -> dict[str, Any]:
     selected = qualify(api)
     if selected is None:
         return {"decision": "no-trusted-protected-maintenance"}
+    if selected.get("superseded_main") is True:
+        return {
+            "decision": "no-trusted-protected-maintenance",
+            "disposition": "superseded-main",
+        }
     if selected.get("owner_schedule_waiting") is True:
         return {
             "decision": "no-trusted-protected-maintenance",
@@ -468,7 +486,10 @@ def main() -> None:
     outcome = reconcile(api, token)
     # Authenticated accepted-main jobs may prune merged refs only when no merge
     # occurred in this run. A newly merged main is handled by its own wake.
-    if outcome.get("decision") == "no-trusted-protected-maintenance":
+    if (
+        outcome.get("decision") == "no-trusted-protected-maintenance"
+        and outcome.get("disposition") != "superseded-main"
+    ):
         trusted_main = _require_sha(_current_main(api), label="cleanup trusted main")
         if trusted_main != os.environ.get("GITHUB_SHA"):
             raise ValueError("trusted main advanced before branch reconciliation")
