@@ -52,7 +52,7 @@ _hygiene_accepted_verify = globals()["verify_ci_contract"]
 _trusted_auto = globals()["_trusted_auto"]
 
 _HYGIENE_WORKFLOW_STRUCTURES = {
-    "merged-branch-hygiene.yml": "77c9ab312361bfff2cc2705c9c338d7e05fd016a",  # pragma: allowlist secret — public workflow structure hash
+    "merged-branch-hygiene.yml": "80da9f33124d6ddc1e87f64030b18c5a500e91ee",  # pragma: allowlist secret — public workflow structure hash
     "merged-branch-hygiene-pr.yml": "a2811554467c0f66886ff2fa45192079d8216802",  # pragma: allowlist secret — public workflow structure hash
 }
 _HYGIENE_SCRIPT_BLOBS = {

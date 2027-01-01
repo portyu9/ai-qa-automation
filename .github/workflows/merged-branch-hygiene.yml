@@ -3,7 +3,7 @@ name: Merged Dependabot branch hygiene
 # Accepted-main maintenance only. Candidate code is tested separately without writes.
 on:
   schedule:
-    - cron: '43 */6 * * *'
+    - cron: '44 */6 * * *'
   workflow_dispatch:
 
 permissions:
